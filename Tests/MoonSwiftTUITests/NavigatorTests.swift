@@ -114,6 +114,51 @@ struct NavigatorKeyboardTests {
         #expect(afterG.selection == ids[2])
     }
 
+    @Test("<C-e> in the navigator spawns nvim for the selected source")
+    func navigatorCtrlESpawnsNvim() {
+        let id = SourceID(path: "a.lua")
+        var state = stateWithNavigator(
+            ids: [id],
+            sources: [id: .loaded(makeLuaFragment(at: "/tmp/a.lua"))],
+            selectedIndex: 0)
+        state.selection = id  // auto-display sets this on move; set explicitly here
+
+        let (next, effects) = reduce(state, .key(.char("e"), modifiers: .ctrl))
+
+        if case .nvimSpawning = next.focus {
+            // expected
+        } else {
+            Issue.record("expected .nvimSpawning focus, got \(next.focus)")
+        }
+        let hasSpawn = effects.contains {
+            if case .spawnNvim = $0 { return true }
+            return false
+        }
+        #expect(hasSpawn, "<C-e> must emit .spawnNvim directly from the navigator")
+    }
+
+    @Test("<C-e> on a Mock-Environment row is a no-op")
+    func navigatorCtrlEMockSectionNoop() {
+        let id = SourceID(path: "a.lua")
+        var state = stateWithNavigator(
+            ids: [id],
+            sources: [id: .loaded(makeLuaFragment(at: "/tmp/a.lua"))],
+            selectedIndex: 0)
+        state.selection = id
+        state.navigator.inMockSection = true
+
+        let (next, effects) = reduce(state, .key(.char("e"), modifiers: .ctrl))
+
+        if case .nvimSpawning = next.focus {
+            Issue.record("must not spawn nvim from a mock row")
+        }
+        #expect(
+            !effects.contains {
+                if case .spawnNvim = $0 { return true }
+                return false
+            })
+    }
+
     @Test("j does not move past last entry")
     func jClampedAtBottom() {
         let ids = [SourceID(path: "a.lua"), SourceID(path: "b.lua")]

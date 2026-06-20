@@ -123,6 +123,7 @@ The `<Tab>` context-sensitivity is the **only** context-sensitive key in P1. The
 | `g` | Jump to first entry (auto-displays it) |
 | `G` | Jump to last entry (auto-displays it) |
 | `<Enter>` | Reload the selected source into the code pane, re-anchoring scroll/cursor (selection already auto-displays on move; `<Enter>` forces a fresh reload) |
+| `<C-e>` | Edit the selected source in nvim — works directly from the navigator (no need to focus the code pane first). No-op on Mock-Environment rows. Mirrors the code-pane `<C-e>` binding (§7.4). |
 | `o` | Same as `<Enter>` (open) |
 | `<Space>` | Same as `<Enter>` |
 | `/` | Filter navigator entries (inline search; `<Esc>` clears) |

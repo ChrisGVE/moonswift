@@ -1284,6 +1284,13 @@ private func reduceNavigatorKey(
     case (.enter, []), (.char("o"), []), (.char(" "), []):
         return selectNavigatorEntry(s)
 
+    // <C-e> — edit the selected source in nvim directly from the navigator,
+    // without first Tab-ing focus into the code pane (Chris UX). Mirrors the
+    // code-pane binding; a no-op on mock-section rows (not editable files).
+    case (.char("e"), .ctrl):
+        guard !s.navigator.inMockSection else { return (s, []) }
+        return reduceCodePaneSpawnNvim(s)
+
     // F5.4 Mock Environment: `a` add (always, so the first mock can be created),
     // `e` edit / `d` delete (only on a selected mock in the section).
     case (.char("a"), []):
