@@ -1,11 +1,10 @@
 # MoonSwift — Architecture
 
-Status: v1 round 4 (architecture phase, 2026-06-07 — round-3 audit fixes
-applied; see tmp/arch-workspace/round4-response.md)
-Upstream sources of truth: `REQUIREMENTS.md` (final, 2026-06-07) and the PRD
-`.taskmaster/docs/20260607-1156_moonswift_v1_PRD_full-roadmap.txt` (round-2
-converged; corrected again in the same change-set as this revision — see
-§5.3 and §4.3).
+Status: v1 round 4 (2026-06-07)
+Upstream sources of truth: the MoonSwift requirements (final, 2026-06-07) and
+the product specification (PRD, 2026-06-07; corrected again in the same
+change-set as this revision — see §5.3 and §4.3). Both are kept outside this
+repository.
 This document deepens PRD §4 (components, threading, FFI contracts, repo
 layout); where the PRD is normative (e.g. the `moonswift.toml` schema, §4.2)
 this document references it and never restates or contradicts it. Decisions

@@ -2,7 +2,7 @@
 
 Status: **binding for P1 implementation**
 Authority: [UX] = UX designer decision; [PRD §N] = PRD binding; [ARCH §N] = ARCHITECTURE binding
-Supersedes: `tmp/prd-workspace/ux-contribution.md` (lost original; this document is the permanent record)
+Supersedes: the original UX contribution (lost; this document is the permanent record)
 Referenced by: PRD §6, ARCHITECTURE §2 (Renderer/ThemeEngine rows), docs/internals table
 
 ---

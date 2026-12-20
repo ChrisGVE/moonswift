@@ -131,7 +131,7 @@ public func layout(
     // change).  Structural enforcement: layout() is only called from
     // Renderer.swift, which runs exclusively on the UI thread — the surrounding
     // Terminal.flush/flushCells guards provide the effective barrier.  A
-    // follow-up architecture item (code_review.md CR-021) would introduce a
+    // follow-up architecture item (GitHub issue #4) would introduce a
     // higher-level API that accepts a Terminal parameter.
     let count = constraints.count
     guard count > 0 else { return [] }

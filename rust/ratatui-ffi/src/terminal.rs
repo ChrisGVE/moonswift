@@ -77,7 +77,7 @@ use ratatui::Terminal;
 /// buffer, diffs against the previous buffer, then swaps and resets. So each
 /// per-widget draw erased everything the previous one drew, and the trailing
 /// empty-closure flush erased the last survivor — the screen went blank
-/// (the black-screen blocker; see handover.md). Accumulating into a buffer we
+/// (the black-screen blocker). Accumulating into a buffer we
 /// own and presenting once is the fix.
 pub struct RffiTerminal {
     pub(crate) terminal: Terminal<CrosstermBackend<Stdout>>,
@@ -508,7 +508,7 @@ mod tests {
         rffi_emergency_restore();
     }
 
-    /// Regression for the black-screen blocker (handover.md): the original
+    /// Regression for the black-screen blocker: the original
     /// model issued one `Terminal::draw` per widget, and ratatui's per-draw
     /// diff+swap erased everything the previous draw had rendered, so only one
     /// widget — or none — ever reached the screen. The fix renders every widget
