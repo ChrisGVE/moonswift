@@ -203,7 +203,7 @@ moonswift
 2,16 fg=6272A4 bg=default mods=0
 2,17 fg=6272A4 bg=default mods=0
 2,18 fg=6272A4 bg=default mods=0
-2,19 fg=F8F8F2 bg=282A36 mods=0
+2,19 fg=F8F8F2 bg=44475A mods=4
 2,20 fg=F8F8F2 bg=282A36 mods=0
 2,21 fg=F8F8F2 bg=282A36 mods=0
 2,22 fg=F8F8F2 bg=282A36 mods=0

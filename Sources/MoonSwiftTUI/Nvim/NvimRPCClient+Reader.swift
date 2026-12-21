@@ -2,20 +2,20 @@
 // Location: Sources/MoonSwiftTUI/Nvim/
 // Role: Reader-thread machinery for NvimRPCClient. Extracted from
 //       NvimRPCClient.swift to stay within the 400-line file budget.
-//       Contains the three nonisolated methods that run on (or start)
+//       Contains the methods that run on (or start)
 //       the nvim-rpc-class background Thread.
 //
 // Architecture context (ARCHITECTURE.md §10.4.6):
 //   The reader thread (nvim-rpc-class) is the sole non-actor context that
 //   produces messages for NvimRPCClient. It accesses only nonisolated state
 //   (stopReaderFlag, readerExitSemaphore, log) and delivers messages to
-//   actor-isolated state exclusively via Task { await self.deliver(...) }.
+//   the actor exclusively by yielding to the ordered `inbound` stream.
 //
 // Relationships:
 //   ↔ NvimRPCClient.swift: main actor declaration — stored props, init,
 //     public API (attachPipes, request, notify, onNotification, deliver,
 //     shutdownReader, writeToStdin). Extension methods here are private /
-//     nonisolated; they call back into actor-isolated methods only via Task.
+//     nonisolated; they reach the actor only through `inbound`.
 
 import Darwin
 import Foundation
@@ -53,8 +53,8 @@ extension NvimRPCClient {
     /// `readabilityHandler` (fires on an uncontrolled GCD queue).
     ///
     /// On ANY loop exit — EOF (read returns 0), read error, `FramerError`, or
-    /// the stop flag — the `defer` block first posts a Task hop that sets
-    /// `stdinOpen = false` and fails pending continuations
+    /// the stop flag — the `defer` block first finishes `inbound`, whose
+    /// consumer sets `stdinOpen = false` and fails pending continuations
     /// (`readerDidObserveEOF`, idempotent), then signals the semaphore so
     /// `shutdownReader()` can return. The EOF notification MUST be
     /// unconditional: if the stop flag is set before this thread first checks
@@ -65,14 +65,14 @@ extension NvimRPCClient {
     /// `nonisolated` because it runs on the nvim-rpc-class Thread, not on the
     /// actor's executor. It accesses only `nonisolated` state (`stopReaderFlag`,
     /// `readerExitSemaphore`, `log`) and communicates with actor-isolated state
-    /// exclusively through `Task { await self.deliver/readerDidObserveEOF }`.
+    /// exclusively through the `inbound` stream.
     nonisolated func runReaderLoop(fd: Int32) {
         let bufferSize = 64 * 1024
         var buf = [UInt8](repeating: 0, count: bufferSize)
         var framer = MsgpackRPCFramer()
 
         defer {
-            postEOFToActor()
+            inbound.continuation.finish()
             readerExitSemaphore.signal()
         }
 
@@ -114,26 +114,9 @@ extension NvimRPCClient {
                     )
                     continue
                 }
-                // Enqueue delivery to the actor; the reader thread does not hold
-                // the actor lock — the Task wrapper is the only channel.
-                // Strong self: actor lifetime exceeds the reader thread (the
-                // thread is stopped before the actor can be deallocated).
-                Task { [self] in
-                    await deliver(msg)
-                }
+                // The stream keeps arrival order; a Task per message would not.
+                inbound.continuation.yield(msg)
             }
-        }
-    }
-
-    /// Post an EOF notification to the actor from the reader thread.
-    ///
-    /// `nonisolated` because it is called from `runReaderLoop` (nvim-rpc-class
-    /// thread). The actual state mutation happens inside `readerDidObserveEOF`
-    /// on the actor's executor via the Task hop. Strong self: same bounded-
-    /// lifetime rationale as `startReaderThread` — the actor outlives the thread.
-    nonisolated func postEOFToActor() {
-        Task { [self] in
-            await readerDidObserveEOF()
         }
     }
 }

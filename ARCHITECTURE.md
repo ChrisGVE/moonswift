@@ -898,8 +898,9 @@ Every `extern "C"` entry point follows the fork invariants (PRD §4.3/§4.5):
     for the nvim-grid blit path — §10.2): called **exclusively from the
     UI thread**.
   - *nvim-rpc-class* (P4 F8b addition): the `moonswift.nvim-rpc-reader`
-    Thread reads the nvim stdout pipe via blocking `read(2)` and delivers
-    to `NvimRPCClient` actor via `Task { await client.deliver(msg) }`.
+    Thread reads the nvim stdout pipe via blocking `read(2)` and yields each
+    message to an `AsyncStream` that one task on the `NvimRPCClient` actor
+    consumes. A `Task` per message would lose the arrival order.
     The actor dispatches to `NvimRedrawHandler` (posts
     `AppEvent.nvimRedrawBatch`) and to registered notification handlers
     (posts `AppEvent.nvimWriteRequested`). **Must NOT** call
@@ -1653,6 +1654,8 @@ sequenceDiagram
     end
     EB->>NPS: NvimProcessSupervisor.spawn(path: absPath)
     NPS->>NPS: open stdin/stdout/stderr pipes
+    EB->>RPC: await rpc.onNotification("redraw", NvimRedrawHandler)
+    Note over EB: BEFORE attachPipes, or the first screen is dropped
     NPS->>RPC: await rpc.attachPipes(stdin: Pipe, stdout: Pipe)
     RPC->>RPC: start nvim-rpc-reader Thread; actor owns stdin FileHandle
     EB->>RPC: await rpc.request nvim_ui_attach(width, height, {ext_linegrid:true})
@@ -1661,9 +1664,11 @@ sequenceDiagram
     Note over EB: hardening BEFORE any buffer ops
     EB->>RPC: await rpc.onNotification("moonswift_write", handler)
     Note over EB: register handler BEFORE installing autocmd
-    EB->>RPC: await rpc.request nvim_buf_set_name(0, absolutePath) [whole .lua]
-    Note over EB: OR for structured fragment:
-    EB->>RPC: await rpc.request nvim_buf_set_lines(0, 0, -1, false, lines)
+    EB->>RPC: await rpc.request nvim_buf_set_lines(0, 0, -1, false, lines), kept out of the undo history
+    EB->>RPC: await rpc.request nvim_buf_set_option(0, "buftype", "acwrite")
+    Note over EB: BufWriteCmd does the writing; without it `:w` fails (E13)
+    EB->>RPC: await rpc.request nvim_buf_set_name(0, path or path:jsonpath)
+    Note over EB: naming does not read the file; without a name `:w` fails (E32)
     EB->>RPC: await rpc.request nvim_buf_set_option(0, "filetype", "lua")
     EB->>RPC: await rpc.request nvim_buf_set_option(0, "modified", false)
     EB->>RPC: await rpc.request nvim_create_autocmd("BufWriteCmd", ...)
@@ -1695,15 +1700,15 @@ sequenceDiagram
     AD->>RED: reduce(.key(.x, .ctrl))
     alt intercept key (e.g. <C-e> to exit nvim pane)
         RED-->>AD: (state focus=.pane(.codePane)), [Effect.nvimDetach]
-        Note over AD: Task { await rpc.notify nvim_command(":qa!"); channel.post(.nvimDetached) }
+        Note over AD: rpc.enqueueNotify nvim_command("qa!") then channel.post(.nvimDetached)
         Note over AD: reducer emits Effect.nvimCleanup on .nvimDetached
     else forward to nvim
         RED-->>AD: (state), [Effect.nvimInput("<C-x>")]
-        Note over AD: Task { await rpc.notify nvim_input("<C-x>") }
+        Note over AD: rpc.enqueueNotify nvim_input("<C-x>") (ordered queue)
     end
     alt terminal resize while nvim active
         RED-->>AD: (state), [Effect.nvimResize(newSize)]
-        Note over AD: debounced Task: await rpc.notify nvim_ui_try_resize(cols, rows)
+        Note over AD: debounced rpc.enqueueNotify nvim_ui_try_resize(cols, rows) — code pane without its border
     end
 ```
 

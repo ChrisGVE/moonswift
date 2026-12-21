@@ -139,10 +139,13 @@ struct NvimReducerResizeTests {
 
     // MARK: Debounce tick firing
 
-    @Test("tick after deadline emits nvimResize(size) and clears pending state")
+    /// The effect carries the size of the area nvim is drawn in, not the
+    /// terminal size (exact value: NvimPaneGeometryTests).
+    @Test("tick after deadline emits nvimResize and clears pending state")
     func tickAfterDeadlineFiresResize() {
         var s = makeResizeNvimPaneState()
         let size = TerminalSize(cols: 100, rows: 30)
+        s.terminalSize = size  // `.resize` sets both
         s.nvimPendingResize = size
         s.nvimResizeDeadline = Date(timeIntervalSinceNow: -1.0)  // already expired
 
@@ -150,7 +153,7 @@ struct NvimReducerResizeTests {
         #expect(next.nvimPendingResize == nil, "Pending resize cleared after fire")
         #expect(next.nvimResizeDeadline == nil, "Deadline cleared after fire")
         let hasNvimResize = effects.contains {
-            if case .nvimResize(let sz) = $0 { return sz == size }
+            if case .nvimResize(let sent) = $0 { return sent.cols < size.cols && sent.rows < size.rows }
             return false
         }
         #expect(hasNvimResize, "nvimResize effect expected after debounce expires")

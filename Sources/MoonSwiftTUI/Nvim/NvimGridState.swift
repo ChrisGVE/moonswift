@@ -123,29 +123,20 @@ public struct NvimGridState: Sendable, Equatable {
     // MARK: Apply grid_line
 
     /// Apply a `gridLine` event: write `cells` starting at (`row`, `colStart`),
-    /// expanding run-length entries and carrying `hlId` forward when omitted.
+    /// expanding run-length entries. NvimRedrawHandler has already resolved an
+    /// omitted hl_id to that of the previous cell, so `hlId == 0` here is always
+    /// the default highlight.
     ///
     /// The row is pre-sized to `width` by the caller (NvimRedrawHandler) before
     /// this is called, so out-of-bounds writes are impossible.
     public mutating func applyGridLine(row: Int, colStart: Int, cells eventCells: [NvimCell]) {
         guard row >= 0, row < cells.count else { return }
         var col = colStart
-        var lastHlId = 0
         for cell in eventCells {
-            // nvim ext_linegrid protocol (https://neovim.io/doc/user/ui.html#ui-linegrid):
-            // within a grid_line event, `hlId == 0` means "same highlight as the
-            // previous cell in this run" (carry semantics), NOT "default highlight".
-            // A real hlId of 0 (default palette entry) is only sent explicitly on
-            // the first cell or when the highlight changes back to the default; nvim
-            // never sends 0 to mean "same as previous" for the default id itself.
-            // We therefore carry `lastHlId` forward whenever `cell.hlId == 0`.
-            let hlId = cell.hlId
-            if hlId != 0 { lastHlId = hlId }
-            let effectiveHlId = (hlId != 0) ? hlId : lastHlId
             let repeatN = max(1, cell.repeatCount)
             for _ in 0..<repeatN {
                 guard col < cells[row].count else { break }
-                cells[row][col] = NvimCellState(text: cell.text, hlId: effectiveHlId)
+                cells[row][col] = NvimCellState(text: cell.text, hlId: cell.hlId)
                 col += 1
             }
         }

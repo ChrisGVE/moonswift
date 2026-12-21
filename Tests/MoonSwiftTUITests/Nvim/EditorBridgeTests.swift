@@ -188,8 +188,8 @@ struct EditorBridgeOrderingTests {
 @Suite("EditorBridge — buffer seed")
 struct EditorBridgeBufferSeedTests {
 
-    @Test("whole .lua file uses nvim_buf_set_name (not nvim_buf_set_lines)")
-    func wholeFileUsesSetName() async {
+    @Test("whole .lua file is seeded with its lines and named")
+    func wholeFileUsesSetLinesAndName() async {
         let channel = EventChannel()
         let pair = FakePipePair()
         let rpc = NvimRPCClient()
@@ -210,19 +210,20 @@ struct EditorBridgeBufferSeedTests {
             )
         }
 
-        _ = pair.server.waitForMethods(count: 3, timeoutSeconds: 3.0)
+        _ = pair.server.waitForMethods(count: 6, timeoutSeconds: 3.0)
 
         let methods = pair.server.snapshotMethods()
 
         #expect(methods.contains("nvim_buf_set_name"), "Whole .lua must use nvim_buf_set_name")
-        #expect(!methods.contains("nvim_buf_set_lines"), "Whole .lua must NOT use nvim_buf_set_lines")
+        // Naming a buffer does not read the file: without the lines it stays empty.
+        #expect(methods.contains("nvim_buf_set_lines"), "Whole .lua must use nvim_buf_set_lines")
 
         pair.teardown(rpc: rpc)
         await spawnTask.value
     }
 
-    @Test("structured fragment uses nvim_buf_set_lines (not nvim_buf_set_name)")
-    func structuredFragmentUsesSetLines() async {
+    @Test("structured fragment is seeded with its lines and named")
+    func structuredFragmentUsesSetLinesAndName() async {
         let channel = EventChannel()
         let pair = FakePipePair()
         let rpc = NvimRPCClient()
@@ -243,12 +244,13 @@ struct EditorBridgeBufferSeedTests {
             )
         }
 
-        _ = pair.server.waitForMethods(count: 3, timeoutSeconds: 3.0)
+        _ = pair.server.waitForMethods(count: 6, timeoutSeconds: 3.0)
 
         let methods = pair.server.snapshotMethods()
 
         #expect(methods.contains("nvim_buf_set_lines"), "Structured fragment must use nvim_buf_set_lines")
-        #expect(!methods.contains("nvim_buf_set_name"), "Structured fragment must NOT use nvim_buf_set_name")
+        // `:w` in an unnamed buffer fails with E32 before BufWriteCmd fires.
+        #expect(methods.contains("nvim_buf_set_name"), "Structured fragment must use nvim_buf_set_name")
 
         pair.teardown(rpc: rpc)
         await spawnTask.value

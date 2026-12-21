@@ -164,6 +164,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Embedded nvim (`<C-e>`) no longer stays at "Connecting…": its screen is drawn,
+  with a visible cursor, at the size of the code pane. Typed keys arrive in
+  order, whole `.lua` files open with their content, `:w` saves (it was refused
+  for existing files and for structured fragments), saving no longer adds a
+  newline to JSON/TOML values, and `u` cannot undo past the opened text (#26).
+- A clean checkout builds again: the YAML grammar is vendored, because its
+  upstream repository was deleted (#28).
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

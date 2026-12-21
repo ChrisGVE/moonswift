@@ -1885,7 +1885,7 @@ private func terminalColorToUInt32(_ color: TerminalColor) -> UInt32 {
 ///
 /// Returns `nil` when the rectangle is too small to have a visible inner area
 /// (width or height < 2).
-private func insetRect(_ rect: Rect) -> Rect? {
+func insetRect(_ rect: Rect) -> Rect? {
     guard rect.width >= 2, rect.height >= 2 else { return nil }
     return Rect(x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2)
 }

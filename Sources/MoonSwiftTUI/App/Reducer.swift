@@ -442,6 +442,14 @@ private func reduceNvimRedrawBatch(_ state: AppState, events: [NvimRedrawEvent])
 
 // MARK: - Nvim focus + session handlers (Inc-8)
 
+/// The area nvim is drawn in: the code pane without its border. nvim must be
+/// attached and resized to exactly this, or its last rows (the command line)
+/// and columns are cut off.
+private func nvimPaneRect(_ s: AppState) -> Rect {
+    let pane = computeLayout(size: s.terminalSize, paneLayout: s.paneLayout).codePane
+    return insetRect(pane) ?? pane
+}
+
 /// Handle `<C-e>` from the code pane: spawn nvim, transition to `.nvimSpawning`.
 ///
 /// The code pane rect is derived from the current terminal size and pane layout
@@ -460,9 +468,9 @@ private func reduceCodePaneSpawnNvim(_ s: AppState) -> (AppState, [Effect]) {
         return (s, [armTickIfNeeded(s)].compactMap { $0 })
     }
 
-    let layout = computeLayout(size: s.terminalSize, paneLayout: s.paneLayout)
     s.focus = .nvimSpawning
-    return (s, [.spawnNvim(fragment, codePaneRect: layout.codePane)])
+    s.nvimGrid = nil  // never show the previous session's screen
+    return (s, [.spawnNvim(fragment, codePaneRect: nvimPaneRect(s))])
 }
 
 /// Handle `AppEvent.nvimReady`: transition focus to `.nvimPane`.
@@ -474,8 +482,7 @@ private func reduceCodePaneSpawnNvim(_ s: AppState) -> (AppState, [Effect]) {
 /// is pure and the session lives in `AppDriver.nvimSession`.
 private func reduceNvimReady(_ s: AppState) -> (AppState, [Effect]) {
     var s = s
-    let layout = computeLayout(size: s.terminalSize, paneLayout: s.paneLayout)
-    let paneState = NvimPaneState(attachedRect: layout.codePane)
+    let paneState = NvimPaneState(attachedRect: nvimPaneRect(s))
     s.focus = .nvimPane(paneState)
     return (s, [])
 }
@@ -685,8 +692,7 @@ private func reduceConflictDetected(
 /// why the fallback case must land on the code pane.
 private func conflictReturnFocus(_ s: AppState, returnsToNvim: Bool) -> FocusState {
     guard returnsToNvim else { return .pane(.codePane) }
-    let rect = computeLayout(size: s.terminalSize, paneLayout: s.paneLayout).codePane
-    return .nvimPane(NvimPaneState(attachedRect: rect))
+    return .nvimPane(NvimPaneState(attachedRect: nvimPaneRect(s)))
 }
 
 /// Handle key events while `FocusState.conflictModal` is active.
@@ -927,13 +933,16 @@ private func reduceTick(_ s: AppState) -> (AppState, [Effect]) {
     // The deadline is set (or refreshed) by each .resize event while the nvim
     // pane is active; we emit Effect.nvimResize exactly once per debounce window
     // (ARCHITECTURE.md §10.8 Inc-8 "nvimResize debounce").
-    if let size = s.nvimPendingResize,
+    // While nvim is still spawning there is no session to resize: keep it pending.
+    if s.focus != .nvimSpawning,
+        s.nvimPendingResize != nil,
         let deadline = s.nvimResizeDeadline,
         Date() >= deadline
     {
         s.nvimPendingResize = nil
         s.nvimResizeDeadline = nil
-        effects.append(.nvimResize(size))
+        let rect = nvimPaneRect(s)
+        effects.append(.nvimResize(TerminalSize(cols: rect.width, rows: rect.height)))
     }
 
     // Recompute whether the tick is still needed.

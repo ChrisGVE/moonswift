@@ -46,14 +46,8 @@ extension AppDriver {
     /// Guards with the session reference captured synchronously on the UI thread;
     /// if teardown already nil-ed the session this is a no-op.
     func executeNvimInput(_ keyNotation: String) {
-        guard let session = nvimSession else { return }
-        Task {
-            await session.rpc.notify(
-                method: "nvim_input",
-                params: [.string(keyNotation)]
-            )
-            // nvim_input is fire-and-forget; no response expected.
-        }
+        // Fire-and-forget, queued so that keys arrive in the order typed.
+        nvimSession?.rpc.enqueueNotify(method: "nvim_input", params: [.string(keyNotation)])
     }
 
     /// Forward pasted text to the running nvim instance via `nvim_paste`.
@@ -65,19 +59,14 @@ extension AppDriver {
     /// Guarded with the session reference captured synchronously on the UI
     /// thread; a no-op if teardown already nil-ed the session.
     func executeNvimPaste(_ text: String) {
-        guard let session = nvimSession else { return }
-        Task {
-            await session.rpc.notify(
-                method: "nvim_paste",
-                params: [.string(text), .bool(false), .int(-1)]
-            )
-            // `nvim_paste(phase: -1)` submits the whole payload in one call, so
-            // its boolean "continue" return is meaningless here and the notify
-            // (fire-and-forget) is correct. This is NOT generally safe: a
-            // streaming paste (phases 1/2/3) must use `request` and honor the
-            // continue flag, or data is silently dropped. Matches the
-            // `executeNvimInput` notify precedent.
-        }
+        // `nvim_paste(phase: -1)` submits the whole payload in one call, so its
+        // boolean "continue" return is meaningless here and a notification is
+        // correct. A streaming paste (phases 1/2/3) must use `request` and honor
+        // the continue flag, or data is silently dropped.
+        nvimSession?.rpc.enqueueNotify(
+            method: "nvim_paste",
+            params: [.string(text), .bool(false), .int(-1)]
+        )
     }
 
     /// Send `qa!` to detach; post `.nvimDetached` after the notify returns.
@@ -85,12 +74,7 @@ extension AppDriver {
     /// Note: no leading colon — `nvim_command` takes an Ex command, not a
     /// command-line string; leading colons are harmless but noise-free without.
     func executeNvimDetach() {
-        guard let session = nvimSession else { return }
-        Task { [channel] in
-            await session.rpc.notify(
-                method: "nvim_command",
-                params: [.string("qa!")]
-            )
+        nvimSession?.rpc.enqueueNotify(method: "nvim_command", params: [.string("qa!")]) { [channel] in
             channel.post(.nvimDetached)
         }
     }
@@ -100,16 +84,10 @@ extension AppDriver {
     /// Debouncing is applied by the reducer dispatch in Inc-8; at this layer we
     /// just forward the call.
     func executeNvimResize(_ size: TerminalSize) {
-        guard let session = nvimSession else { return }
-        Task {
-            await session.rpc.notify(
-                method: "nvim_ui_try_resize",
-                params: [
-                    .int(Int64(size.cols)),
-                    .int(Int64(size.rows)),
-                ]
-            )
-        }
+        nvimSession?.rpc.enqueueNotify(
+            method: "nvim_ui_try_resize",
+            params: [.int(Int64(size.cols)), .int(Int64(size.rows))]
+        )
     }
 
     /// Nil the session reference synchronously then tear down the process.
@@ -188,7 +166,7 @@ extension AppDriver {
                             return nil
                         }
                     }
-                    resolvedText = lines.joined(separator: "\n") + "\n"
+                    resolvedText = NvimBufferText.text(from: lines, for: fragment)
                 } catch {
                     channel.post(
                         .writeBackFailed(
@@ -210,6 +188,11 @@ extension AppDriver {
 
             switch result.outcome {
             case .success:
+                // Saved: `:q` must not complain about unsaved changes.
+                session?.rpc.enqueueNotify(
+                    method: "nvim_buf_set_option",
+                    params: [.int(0), .string("modified"), .bool(false)]
+                )
                 channel.post(.writeBackSucceeded(fragmentID))
             case .conflictDetected:
                 channel.post(
