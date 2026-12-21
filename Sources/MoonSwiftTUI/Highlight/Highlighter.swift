@@ -21,12 +21,12 @@
 // Downstream: EventChannel → Reducer → AppState.highlight → Renderer
 
 import CTreeSitterTOML
+import CTreeSitterYAML
 import Foundation
 import MoonSwiftCore
 import SwiftTreeSitter
 import TreeSitterJSON
 import TreeSitterLua
-import TreeSitterYAML
 
 // MARK: - Highlighter
 

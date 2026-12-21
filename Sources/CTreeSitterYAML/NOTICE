@@ -1,0 +1,25 @@
+tree-sitter-yaml grammar sources
+=================================
+
+Origin: https://github.com/mattmassicotte/tree-sitter-yaml (repository deleted)
+Branch: feature/spm
+Commit: bd633dc67bd71934961610ca8bd832bf2153883e
+
+MoonSwift used to fetch this commit as a Swift package. The repository was
+deleted (seen on 2026-12-22), and no branch or tag of the surviving forks
+contains the commit, so SwiftPM cannot fetch it from them. The sources are
+vendored here, from the object with the same commit hash, which GitHub still
+serves through https://github.com/tree-sitter-grammars/tree-sitter-yaml.
+
+Included: src/parser.c, src/scanner.cc, src/schema.generated.cc (included by
+scanner.cc), src/tree_sitter/parser.h, bindings/swift/TreeSitterYAML/yaml.h.
+
+Upstream license: MIT (see LICENSE)
+Upstream grammar origin: ikatyang/tree-sitter-yaml (MIT)
+
+Modifications: None. The upstream Package.swift is replaced by the local SPM
+target in MoonSwift's manifest.
+
+Upgrade path: tree-sitter-grammars/tree-sitter-yaml is maintained and ships a
+Package.swift. Its grammar is a newer one, so moving to it means re-verifying
+SpanLocator, SpanSplicer and Highlighter against it.

@@ -1,5 +1,5 @@
 {
-  "originHash" : "4f7614e6c82a44ab09cf1342de14f11db58f5c1c61ee4502fd895be351027cd1",
+  "originHash" : "2ac92ea46e7039bb2a96e27a0638f2b586219d30c8a8d53cdc24178ee15c0e09",
   "pins" : [
     {
       "identity" : "fseventswrapper",
@@ -142,14 +142,6 @@
       "state" : {
         "branch" : "84fcbca1b4e377010c5d55aa37fec52ce6a295a0",
         "revision" : "6b02dfd7f07f36c223270e97eb0adf84e15a4cef"
-      }
-    },
-    {
-      "identity" : "tree-sitter-yaml",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/mattmassicotte/tree-sitter-yaml.git",
-      "state" : {
-        "revision" : "bd633dc67bd71934961610ca8bd832bf2153883e"
       }
     },
     {

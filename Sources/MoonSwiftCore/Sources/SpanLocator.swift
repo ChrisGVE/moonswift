@@ -32,10 +32,10 @@
 //          string  → includes surrounding quotes; content between them
 
 import CTreeSitterTOML
+import CTreeSitterYAML
 import Foundation
 import SwiftTreeSitter
 import TreeSitterJSON
-import TreeSitterYAML
 
 // MARK: - StructuredFileFormat
 

@@ -191,11 +191,10 @@ let package = Package(
         // producing undefined-symbol link errors. Sources vendored from that commit;
         // see Sources/CTreeSitterTOML/NOTICE for provenance and upgrade path.
 
-        // tree-sitter-yaml: YAML grammar. Same pattern as TOML above.
-        .package(
-            url: "https://github.com/mattmassicotte/tree-sitter-yaml.git",
-            revision: "bd633dc67bd71934961610ca8bd832bf2153883e"  // feature/spm HEAD 2026-06-07
-        ),
+        // tree-sitter-yaml: YAML grammar, also a LOCAL target
+        // (Sources/CTreeSitterYAML). Reason: the package it came from
+        // (mattmassicotte/tree-sitter-yaml) was deleted; see
+        // Sources/CTreeSitterYAML/NOTICE for provenance and upgrade path.
 
         // Yams: YAML decode into TreeValue (ARCHITECTURE.md §6).
         // Lower bound matches LuaSwift's own constraint (from: "5.0.0") so
@@ -237,6 +236,23 @@ let package = Package(
             cSettings: [.headerSearchPath("src")]
         ),
 
+        // MARK: - CTreeSitterYAML (local; vendored grammar sources)
+        //
+        // The upstream package repository was deleted. scanner.cc includes
+        // schema.generated.cc, which must therefore not be compiled by itself.
+
+        .target(
+            name: "CTreeSitterYAML",
+            path: "Sources/CTreeSitterYAML",
+            exclude: ["NOTICE", "LICENSE", "src/schema.generated.cc"],
+            sources: [
+                "src/parser.c",
+                "src/scanner.cc",
+            ],
+            publicHeadersPath: "bindings/swift/TreeSitterYAML",
+            cSettings: [.headerSearchPath("src")]
+        ),
+
         // MARK: - CRatatuiFFI (env-switched; see declaration above)
 
         cRatatuiFFITarget,
@@ -273,7 +289,7 @@ let package = Package(
                 .product(name: "TreeSitterLua", package: "tree-sitter-lua"),
                 .product(name: "TreeSitterJSON", package: "tree-sitter-json"),
                 "CTreeSitterTOML",
-                .product(name: "TreeSitterYAML", package: "tree-sitter-yaml"),
+                "CTreeSitterYAML",
                 .product(name: "Yams", package: "Yams"),
                 .product(name: "TOMLKit", package: "TOMLKit"),
             ],
@@ -311,7 +327,7 @@ let package = Package(
                 .product(name: "TreeSitterLua", package: "tree-sitter-lua"),
                 .product(name: "TreeSitterJSON", package: "tree-sitter-json"),
                 "CTreeSitterTOML",
-                .product(name: "TreeSitterYAML", package: "tree-sitter-yaml"),
+                "CTreeSitterYAML",
                 // Optional lua-language-server stdio LSP client (F7b, ARCH-01).
                 .product(name: "LanguageClient", package: "LanguageClient"),
             ],
