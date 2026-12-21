@@ -106,7 +106,7 @@ private func awaitWithTimeout<T: Sendable>(
 private func pollStdinUntil(
     count minFrames: Int,
     stdinPipe: Pipe,
-    timeoutNs: UInt64 = 500_000_000
+    timeoutNs: UInt64 = 10_000_000_000
 ) async -> (data: Data, frames: [MessagePackValue]) {
     let fd = stdinPipe.fileHandleForReading.fileDescriptor
     var accumulated = Data()
