@@ -236,8 +236,14 @@ jobs:
       # Install swift-format (Apple's official formatter — not in the default
       # Xcode toolchain on GitHub runners; brew is the canonical install path).
       # Homebrew is pre-installed on all macos-15 GitHub runners (both arches).
-      - name: Install swift-format
-        run: brew install swift-format
+      #
+      # neovim and lua-language-server are test dependencies: the tests that need
+      # the real programs are skipped, silently, when they are missing (#31).
+      - name: Install swift-format, neovim and lua-language-server
+        run: |
+          brew install swift-format neovim lua-language-server
+          nvim --version | head -1
+          lua-language-server --version
 
       # Formatting gate — reject any unformatted Swift source.
       # Uses the project's .swift-format JSON config (4-space indent, 120-col,
