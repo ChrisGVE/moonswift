@@ -54,6 +54,14 @@ public enum SourceState: Sendable {
 /// only cross-layer interface (ARCHITECTURE.md §5.1 service-callback contract).
 public enum SourceLoadEvent: Sendable {
 
+    /// One project entry turned out to hold other sources than its
+    /// `SourceEntry.expectedSourceIDs`: a wildcard matched concrete fields, or a
+    /// file-level failure stands for all of the entry's fields.
+    ///
+    /// Sent before the entry's results, so the navigator can swap the loading
+    /// rows in `expected` for `actual` without changing the order of the list.
+    case resolved(expected: [SourceID], actual: [SourceID])
+
     /// The source loaded successfully. The `LuaSourceFragment` carries both
     /// the decoded text and its provenance.
     case loaded(id: SourceID, fragment: LuaSourceFragment)
@@ -64,4 +72,12 @@ public enum SourceLoadEvent: Sendable {
     /// Using `SourceState` directly as the payload avoids re-encoding the
     /// distinction in a separate enum while keeping the failure cases typed.
     case failed(id: SourceID, state: SourceState)
+
+    /// The source this event reports a result for; `nil` for `.resolved`.
+    var resultID: SourceID? {
+        switch self {
+        case .loaded(let id, _), .failed(let id, _): return id
+        case .resolved: return nil
+        }
+    }
 }

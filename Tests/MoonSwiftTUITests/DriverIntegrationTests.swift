@@ -377,6 +377,8 @@ struct DriverIntegrationTests {
         let tick = TickSource(channel: channel)
         let store = SourceStore { event in
             switch event {
+            case .resolved(let expected, let actual):
+                channel.post(.sourcesResolved(expected: expected, actual: actual))
             case .loaded(let id, let fragment):
                 channel.post(.sourceLoaded(id: id, fragment: fragment))
             case .failed(let id, let state):

@@ -537,6 +537,10 @@ public struct NavigatorState: Sendable, Equatable {
     public var filterText: String?
     /// Spinner animation phase (0-based, advanced on each .tick).
     public var spinnerPhase: Int
+    /// `true` from the start of a load until the first tick, 100 ms later:
+    /// loading rows show no spinner yet, so fast loads do not flicker
+    /// (ux-spec §3.2, §4.1).
+    public var spinnerDelayed: Bool
 
     // MARK: F5.4 Mock Environment section
 
@@ -555,12 +559,14 @@ public struct NavigatorState: Sendable, Equatable {
         selectedIndex: Int = 0,
         filterText: String? = nil,
         spinnerPhase: Int = 0,
+        spinnerDelayed: Bool = false,
         inMockSection: Bool = false,
         mockSelectedIndex: Int = 0
     ) {
         self.selectedIndex = selectedIndex
         self.filterText = filterText
         self.spinnerPhase = spinnerPhase
+        self.spinnerDelayed = spinnerDelayed
         self.inMockSection = inMockSection
         self.mockSelectedIndex = mockSelectedIndex
     }

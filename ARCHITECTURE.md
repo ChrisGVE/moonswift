@@ -231,7 +231,11 @@ performs decode/span-location on a background task and posts
 `.sourceLoaded`/`.sourceFailed` events through its AppDriver-built
 callback. The first frame therefore renders **before any source load
 completes** — sources show the loading state (spinner beyond 100 ms per UX
-§4.2). The Lua tree-sitter grammar is loaded eagerly at startup;
+§4.1). The reducer lists the expected sources itself, from
+`SourceEntry.expectedSourceIDs`. When an entry turns out to hold other
+sources (a wildcard's matches, or one failure for a whole file), SourceStore
+posts `.sourcesResolved` before that entry's results, and the reducer swaps
+the loading rows in place. The Lua tree-sitter grammar is loaded eagerly at startup;
 JSON/YAML/TOML grammars load on first access (PRD §7). Immediately after
 the first frame, the AppDriver executes a background `.prewarmLint` effect
 (§3d), which also carries the **one-shot toml catalog probe** — the engine

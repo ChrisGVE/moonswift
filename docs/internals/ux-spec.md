@@ -233,7 +233,7 @@ The `?` help overlay is a centered modal (max 60 columns × 20 rows), rendered u
 
 1. User runs `mswift` or `mswift <directory>`.
 2. `moonswift.toml` is parsed; on success, `AppState` is seeded with the decoded `ProjectFile`.
-3. First frame renders immediately: navigator shows all source entries in `.loading` state (spinner after 100 ms). [ARCH §3a]
+3. First frame renders immediately: navigator shows all source entries in `.loading` state (spinner after 100 ms). A whole file has one row, a structured file one row per field designation. A wildcard designation has a single row showing its own expression, replaced in place by the fields it matches. [ARCH §3a]
 4. Source loads complete asynchronously; entries transition to `.loaded` or `.failed` state.
 5. If Lua version is unsupported: navigator populates normally, but `r` and `l` are disabled; bottom pane shows a persistent header:
    ```

@@ -79,34 +79,14 @@ public func reduce(_ state: AppState, _ event: AppEvent) -> (AppState, [Effect])
 
     // MARK: Source loading
 
+    case .sourcesResolved(let expected, let actual):
+        return (reduceSourcesResolved(s, expected: expected, actual: actual), [])
+
     case .sourceLoaded(let id, let fragment):
-        s.sources[id] = .loaded(fragment)
-        // Ensure the source is in navigator order.
-        if !s.navigatorOrder.contains(id) {
-            s.navigatorOrder.append(id)
-        }
-        // Schedule syntax highlight for the newly loaded source.
-        var effects: [Effect] = [.highlight(id)]
-        // Auto-display the initially-highlighted entry as soon as it loads, so
-        // the code pane shows it without a key press — the startup counterpart
-        // of auto-display-on-move (Chris UX). Seeds selection only when nothing
-        // is selected yet, and only for the entry under the navigator cursor.
-        if s.selection == nil,
-            s.navigator.selectedIndex < s.navigatorOrder.count,
-            s.navigatorOrder[s.navigator.selectedIndex] == id
-        {
-            s.selection = id
-            effects.append(.syntaxPrePass(fragment))
-        }
-        if let tick = armTickIfNeeded(s) { effects.append(tick) }
-        return (s, effects)
+        return reduceSourceResult(s, id: id, result: .loaded(fragment))
 
     case .sourceFailed(let id, let state):
-        s.sources[id] = state
-        if !s.navigatorOrder.contains(id) {
-            s.navigatorOrder.append(id)
-        }
-        return (s, [armTickIfNeeded(s)].compactMap { $0 })
+        return reduceSourceResult(s, id: id, result: state)
 
     case .projectLoaded(let file, let diagnostics):
         s.project = .loaded(file, diagnostics: diagnostics)
@@ -115,6 +95,7 @@ public func reduce(_ state: AppState, _ event: AppEvent) -> (AppState, [Effect])
         s.sources = [:]
         s.navigatorOrder = []
         s.selection = nil
+        beginSourceLoading(&s, entries: file.sources)
         // F5.4: load declared mocks; reset the mock-section cursor + live cache
         // (stale on reload — repopulated on the next run).
         s.mockStore = file.mocks
@@ -130,7 +111,7 @@ public func reduce(_ state: AppState, _ event: AppEvent) -> (AppState, [Effect])
         s.bottomPane.prePassDiagnostic = nil
         remergeDiagnostics(&s)
         // Re-load sources and (re)start the optional lua-language-server.
-        return (s, [.loadSources, .spawnLuaLS])
+        return (s, [.loadSources, .spawnLuaLS] + [armTickIfNeeded(s)].compactMap { $0 })
 
     case .projectMalformed(let diag):
         s.project = .malformed(diag)
@@ -893,11 +874,12 @@ private func reduceAppStarted(_ s: AppState) -> (AppState, [Effect]) {
     if case .loaded(let file, _) = s.project {
         s.mockStore = file.mocks
         applySplitRatios(&s, settings: file.settings)
+        beginSourceLoading(&s, entries: file.sources)
     }
 
     var effects: [Effect] = [.loadSources, .prewarmLint]
 
-    // If a project is loaded, start the tick for any active transient.
+    // Start the tick for the loading spinner and any active transient.
     if let tick = armTickIfNeeded(s) {
         effects.append(tick)
     }
@@ -928,6 +910,7 @@ private func reduceTick(_ s: AppState) -> (AppState, [Effect]) {
 
     // Advance spinner phase (wraps at 8 — braille set has 8 frames).
     s.navigator.spinnerPhase = (s.navigator.spinnerPhase + 1) % 8
+    s.navigator.spinnerDelayed = false
 
     // Fire the nvim-resize debounce once the ~50 ms window has passed.
     // The deadline is set (or refreshed) by each .resize event while the nvim
@@ -2170,7 +2153,7 @@ private func tryLint(_ s: AppState) -> (AppState, [Effect]) {
 
 /// Compute the minimal tick interval across all currently active consumers.
 /// Returns nil if no consumer needs ticks.
-private func armTickIfNeeded(_ s: AppState) -> Effect? {
+func armTickIfNeeded(_ s: AppState) -> Effect? {
     var minimum: Duration? = nil
 
     // Run-coalescer tick (100 ms) while a run is active.

@@ -176,6 +176,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   patches around every token, in the code pane and in embedded nvim.
 - The navigator lists sources in project-file order, so a project always opens on
   the same source. The order used to depend on which file loaded first (#29).
+- While sources load, the navigator lists them, with a spinner after 100 ms. It
+  used to show `(empty)`. A source that fails to load at startup now shows its
+  error in the code pane instead of staying at `Loading…` (#30).
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

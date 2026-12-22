@@ -129,6 +129,11 @@ public enum AppEvent: Sendable {
 
     // MARK: Project and source loading (SourceStore / ProjectStore callbacks)
 
+    /// A project entry holds other sources than its loading rows announced
+    /// (wildcard matches, or one failure for the whole file). Precedes the
+    /// results of that entry.
+    case sourcesResolved(expected: [SourceID], actual: [SourceID])
+
     /// A source loaded successfully.
     case sourceLoaded(id: SourceID, fragment: LuaSourceFragment)
 

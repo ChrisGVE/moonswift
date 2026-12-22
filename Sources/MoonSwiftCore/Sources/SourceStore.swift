@@ -64,7 +64,8 @@ public final class SourceStore: Sendable {
     // MARK: Types
 
     /// Callback type that the AppDriver injects. Receives one `SourceLoadEvent`
-    /// per source entry (or per field match for structured files in task 16).
+    /// per source entry (or per field match for structured files in task 16),
+    /// preceded by `.resolved` when an entry holds other sources than expected.
     public typealias LoadCallback = @Sendable (SourceLoadEvent) -> Void
 
     // MARK: Properties
@@ -131,6 +132,9 @@ public final class SourceStore: Sendable {
     /// navigator lists sources in the order they arrive, so reporting them as
     /// they finish would reorder it from one launch to the next (issue #29).
     ///
+    /// An entry whose sources differ from its `expectedSourceIDs` is announced
+    /// with one `.resolved` event before its results.
+    ///
     /// The task that reports the batch is stored in `activeTasks` so that
     /// `cancelAll()` can cancel the batch on a subsequent reload. Call
     /// `cancelAll()` before `loadAll` to discard any in-flight tasks from
@@ -163,9 +167,14 @@ public final class SourceStore: Sendable {
         // time. Cancelling this task also cancels every load it waits for.
         let delivery = Task {
             await withTaskCancellationHandler {
-                for load in loads {
+                for (entry, load) in zip(entries, loads) {
                     let events = await load.value
                     guard !Task.isCancelled else { return }
+                    let expected = entry.expectedSourceIDs
+                    let actual = events.compactMap(\.resultID)
+                    if actual != expected {
+                        self.callback(.resolved(expected: expected, actual: actual))
+                    }
                     for event in events {
                         self.callback(event)
                     }

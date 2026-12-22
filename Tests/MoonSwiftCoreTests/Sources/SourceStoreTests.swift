@@ -456,6 +456,8 @@ struct SourceStoreIntegrationTests {
             switch event {
             case .loaded(let id, _), .failed(let id, _):
                 continuation.yield(id)
+            case .resolved(let expected, _):
+                Issue.record("Whole files must keep their expected ID: \(expected)")
             }
         })
         store.loadAll(
@@ -467,6 +469,53 @@ struct SourceStoreIntegrationTests {
             if received.count == paths.count { break }
         }
         #expect(received == paths)
+    }
+
+    @Test(
+        "An entry that holds other sources than expected is announced before its results",
+        arguments: [
+            // A wildcard is replaced by the fields it matches.
+            ("wildcard.json", ["$.handlers.*"]),
+            // A missing file reports one failure for all of its fields.
+            ("absent.json", ["$.a", "$.b"]),
+        ])
+    func loadAllAnnouncesResolvedSources(path: String, fields: [String]) async throws {
+        let entry = SourceEntry(path: path, fields: fields.map { FieldDesignation(jsonpath: $0) })
+        let last = SourceEntry(path: "hello.lua")
+        let (stream, continuation) = AsyncStream<SourceLoadEvent>.makeStream()
+        let store = SourceStore(callback: { continuation.yield($0) })
+        store.loadAll(entries: [entry, last], projectRoot: fixturesRoot)
+
+        var events: [SourceLoadEvent] = []
+        for await event in stream {
+            if event.resultID == SourceID(path: "hello.lua") { break }
+            events.append(event)
+        }
+        guard case .resolved(let expected, let actual) = try #require(events.first) else {
+            Issue.record("Expected .resolved first, got \(events)")
+            return
+        }
+        #expect(expected == entry.expectedSourceIDs)
+        #expect(actual != expected)
+        #expect(actual == events.dropFirst().map(\.resultID))
+    }
+
+    @Test("Expected IDs: one per whole file, one normalized ID per field")
+    func expectedSourceIDs() {
+        #expect(SourceEntry(path: "a/b.lua").expectedSourceIDs == [SourceID(path: "a/b.lua")])
+        let entry = SourceEntry(
+            path: "c.yaml",
+            fields: [
+                FieldDesignation(jsonpath: "$['x'].y"),
+                FieldDesignation(jsonpath: "$.scripts.*", document: 1),
+                FieldDesignation(jsonpath: "not a path"),
+            ])
+        #expect(
+            entry.expectedSourceIDs == [
+                SourceID(path: "c.yaml", jsonpath: "$.x.y"),
+                SourceID(path: "c.yaml", jsonpath: "$.scripts.*", document: 1),
+                SourceID(path: "c.yaml", jsonpath: "not a path"),
+            ])
     }
 
     @Test("loadAll dispatches callback for structured-file entry")

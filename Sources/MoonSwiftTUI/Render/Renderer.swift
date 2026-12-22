@@ -293,7 +293,7 @@ private func renderNavigator(
             let (label, style) = navigatorEntry(
                 id: id,
                 sources: state.sources,
-                spinnerPhase: state.navigator.spinnerPhase,
+                spinnerPhase: state.navigator.spinnerDelayed ? nil : state.navigator.spinnerPhase,
                 theme: theme
             )
             items.append(Span(label, style: style))
@@ -386,21 +386,23 @@ func filteredNavigatorIDs(order: [SourceID], filterText: String?) -> [SourceID] 
 /// - `.missing`             → `✖ <filename>`         in error color
 /// - `.failed(.error)`      → `✖ <filename>`         in error color (malformed file)
 /// - `.failed(.warning)`    → `⚠ <filename>:<path>` in warning color (unresolved/non-string)
-/// - `.loading`             → spinner + `<filename>` in dim color
+/// - `.loading`             → `<displayName>` in dim color, after a spinner once
+///                            100 ms have passed (`spinnerDelayed`)
 /// - `.loaded`              → `<displayName>`        in normal color
 private func navigatorEntry(
     id: SourceID,
     sources: [SourceID: SourceState],
-    spinnerPhase: Int,
+    spinnerPhase: Int?,
     theme: ThemeState
 ) -> (String, CellStyle) {
     switch sources[id] {
     case .loaded(let fragment):
         return (fragment.provenance.displayName, normalStyle(theme))
     case .loading:
-        // Show spinner character next to path; spinner phase drives the frame.
+        guard let spinnerPhase else { return (id.displayName, dimStyle(theme)) }
+        // Show spinner character next to the name; spinner phase drives the frame.
         let spinChar = spinnerCharacter(phase: spinnerPhase, capability: theme.capability)
-        return ("\(spinChar) \(id.path)", dimStyle(theme))
+        return ("\(spinChar) \(id.displayName)", dimStyle(theme))
     case .missing:
         return ("✖ \(id.path)", tokenStyle(.error, theme: theme))
     case .failed(let diagnostic):
