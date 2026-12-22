@@ -8,7 +8,7 @@
 // Upstream: AppState, SourceEntry.expectedSourceIDs (MoonSwiftCore),
 //           armTickIfNeeded (App/Reducer.swift)
 // Downstream: Reducer.swift (.appStarted, .projectLoaded, .sourcesResolved,
-//             .sourceLoaded, .sourceFailed)
+//             .sourceLoaded, .sourceFailed, .designationsSaved)
 
 import MoonSwiftCore
 
@@ -21,6 +21,25 @@ func beginSourceLoading(_ s: inout AppState, entries: [SourceEntry]) {
     }
     s.navigator.spinnerPhase = 0
     s.navigator.spinnerDelayed = true
+}
+
+/// Lists the sources again after the project's designations changed, dropping
+/// the rows of designations that are gone. The selected source stays displayed
+/// when the project still has it.
+func relistSources(_ s: inout AppState) {
+    guard case .loaded(let file, _) = s.project else { return }
+    s.sources = [:]
+    s.navigatorOrder = []
+    beginSourceLoading(&s, entries: file.sources)
+
+    if let selection = s.selection, let index = s.navigatorOrder.firstIndex(of: selection) {
+        s.navigator.selectedIndex = index
+    } else {
+        s.selection = nil
+        s.codePane = CodePaneState()
+        s.navigator.selectedIndex = min(
+            s.navigator.selectedIndex, max(0, s.navigatorOrder.count - 1))
+    }
 }
 
 /// Swaps the loading rows of one entry for the sources it really holds.

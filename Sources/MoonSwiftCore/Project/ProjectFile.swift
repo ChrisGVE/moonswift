@@ -57,6 +57,34 @@ public struct ProjectFile: Sendable, Equatable {
         self.settings = settings
         self.mocks = mocks
     }
+
+    /// A copy with the given parts replaced and every other part kept.
+    ///
+    /// Use this, not the initialiser, to change a loaded project: the
+    /// initialiser silently resets any part it is not given to its default.
+    public func replacing(
+        sources: [SourceEntry]? = nil,
+        settings: SettingsConfig? = nil,
+        mocks: MockStore? = nil
+    ) -> ProjectFile {
+        ProjectFile(
+            luaVersion: luaVersion,
+            sources: sources ?? self.sources,
+            run: run,
+            lint: lint,
+            settings: settings ?? self.settings,
+            mocks: mocks ?? self.mocks
+        )
+    }
+
+    /// A copy where the entry at `path` designates `fields`. Other entries are
+    /// kept as they are.
+    public func designating(_ fields: [FieldDesignation], inSourceAt path: String) -> ProjectFile {
+        replacing(
+            sources: sources.map { entry in
+                entry.path == path ? SourceEntry(path: path, fields: fields) : entry
+            })
+    }
 }
 
 // MARK: - SourceEntry

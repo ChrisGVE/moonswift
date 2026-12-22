@@ -338,7 +338,15 @@ struct DriverIntegrationTests {
 
         // Write moonswift.toml with one source entry (data.json) with no fields.
         let sourceEntry = SourceEntry(path: "data.json")
-        let projectFile = ProjectFile(luaVersion: "5.4", sources: [sourceEntry])
+        // The mock must survive the save: rewriting the file used to drop it.
+        let mocks = MockStore(
+            values: [
+                MockValueDef(
+                    namespace: "app", path: "limits.max",
+                    type: .number, value: "5", writable: false)
+            ],
+            functions: [])
+        let projectFile = ProjectFile(luaVersion: "5.4", sources: [sourceEntry], mocks: mocks)
         let tomlURL = tmpDir.appendingPathComponent(ProjectStore.fileName)
         try ProjectStore.save(projectFile, to: tomlURL)
 
@@ -429,5 +437,6 @@ struct DriverIntegrationTests {
             savedPaths == [hostPath, portPath],
             "both designated fields must be present in saved file; got \(savedPaths)"
         )
+        #expect(savedFile.mocks == mocks, "saving designations must keep the declared mocks")
     }
 }

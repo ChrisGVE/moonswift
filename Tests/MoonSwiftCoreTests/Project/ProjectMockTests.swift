@@ -73,6 +73,31 @@ struct ProjectFileCodecMockValueTests {
         #expect(file.mocks.values[1].namespace == "b")
     }
 
+    @Test("saving a project without mocks removes the ones in the file")
+    func savingRemovesDeletedMocks() throws {
+        let mock = MockValueDef(
+            namespace: "app", path: "max", type: .number, value: "5", writable: false)
+        let project = ProjectFile(
+            luaVersion: "5.4", mocks: MockStore(values: [mock], functions: []))
+        let saved = try ProjectFileCodec.save(project, into: nil)
+        #expect(try ProjectFileCodec.decode(saved).projectFile.mocks == project.mocks)
+
+        let cleared = try ProjectFileCodec.save(project.replacing(mocks: .empty), into: saved)
+        #expect(try ProjectFileCodec.decode(cleared).projectFile.mocks.isEmpty)
+    }
+
+    @Test("saving keeps mock entries that could not be decoded")
+    func savingKeepsUndecodableMocks() throws {
+        let toml = """
+            lua_version = "5.4"
+            [[mock.value]]
+            path = "no-namespace"
+            """
+        let (file, _) = try ProjectFileCodec.decode(toml)
+        try #require(file.mocks.isEmpty)
+        #expect(try ProjectFileCodec.save(file, into: toml).contains("no-namespace"))
+    }
+
     @Test("absent [[mock.value]] table produces empty MockStore")
     func absentMockProducesEmpty() throws {
         let toml = #"lua_version = "5.4""#

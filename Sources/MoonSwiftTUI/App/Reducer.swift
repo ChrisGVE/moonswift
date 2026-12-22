@@ -132,7 +132,8 @@ public func reduce(_ state: AppState, _ event: AppEvent) -> (AppState, [Effect])
         // reflects the newly saved designations.
         s.pickerState = nil
         s.focus = .pane(.navigator)
-        return (s, [.loadSources])
+        relistSources(&s)
+        return (s, [.loadSources, armTickIfNeeded(s)].compactMap { $0 })
 
     case .pickerTreeReady(let id, let tree, let errorMessage):
         return reducePickerTreeReady(s, id: id, tree: tree, errorMessage: errorMessage)
@@ -1181,25 +1182,25 @@ private func reduceGlobalKey(
             PaneLayout.navigatorMin,
             s.paneLayout.navigatorWidth - 2
         )
-        return (s, splitPersistEffects(s))
+        return persistSplit(s)
 
     case (.char(">"), []):
         s.paneLayout.navigatorWidth = min(
             PaneLayout.navigatorMax,
             s.paneLayout.navigatorWidth + 2
         )
-        return (s, splitPersistEffects(s))
+        return persistSplit(s)
 
     // { / } — shrink / grow bottom pane (ux-spec.md §1.3)
     case (.char("{"), []):
         let current = s.paneLayout.bottomPaneHeight ?? PaneLayout.defaultBottomRows
         s.paneLayout.bottomPaneHeight = max(PaneLayout.bottomPaneMin, current - 1)
-        return (s, splitPersistEffects(s))
+        return persistSplit(s)
 
     case (.char("}"), []):
         let current = s.paneLayout.bottomPaneHeight ?? PaneLayout.defaultBottomRows
         s.paneLayout.bottomPaneHeight = min(PaneLayout.bottomPaneMaxRatio, current + 1)
-        return (s, splitPersistEffects(s))
+        return persistSplit(s)
 
     // i — open init form in empty state; transient no-op in quick-file mode.
     //
@@ -1772,6 +1773,7 @@ private func reducePickerKey(
     case (.char("s"), []):
         let designations = picker.marks.sorted().map { FieldDesignation(jsonpath: $0) }
         s.pickerState = picker
+        updateLoadedProject(&s) { $0.designating(designations, inSourceAt: picker.filePath) }
         // .designationsSaved handler closes picker and reloads sources.
         // Pass picker.filePath so applyDesignations can match the entry by path
         // (not by field overlap), which correctly handles the first-use case

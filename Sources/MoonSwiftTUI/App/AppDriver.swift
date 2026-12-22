@@ -669,8 +669,7 @@ public final class AppDriver: @unchecked Sendable {
             channel.post(.designationsSaved)
             return
         }
-        let updatedFile = Self.applyDesignations(
-            designations, sourcePath: sourcePath, to: projectFile)
+        let updatedFile = projectFile.designating(designations, inSourceAt: sourcePath)
         let fileURL = projectDir.appendingPathComponent(ProjectStore.fileName)
         Task { [channel] in
             do {
@@ -705,14 +704,7 @@ public final class AppDriver: @unchecked Sendable {
             navigatorSplit: navigatorSplit,
             bottomSplit: bottomSplit
         )
-        let updatedFile = ProjectFile(
-            luaVersion: projectFile.luaVersion,
-            sources: projectFile.sources,
-            run: projectFile.run,
-            lint: projectFile.lint,
-            settings: updatedSettings,
-            mocks: projectFile.mocks
-        )
+        let updatedFile = projectFile.replacing(settings: updatedSettings)
 
         let fileURL = projectDir.appendingPathComponent(ProjectStore.fileName)
         Task {
@@ -731,14 +723,7 @@ public final class AppDriver: @unchecked Sendable {
             case .loaded(let projectFile, _) = state.project
         else { return }
 
-        let updatedFile = ProjectFile(
-            luaVersion: projectFile.luaVersion,
-            sources: projectFile.sources,
-            run: projectFile.run,
-            lint: projectFile.lint,
-            settings: projectFile.settings,
-            mocks: mocks
-        )
+        let updatedFile = projectFile.replacing(mocks: mocks)
         let fileURL = projectDir.appendingPathComponent(ProjectStore.fileName)
         Task {
             do {
@@ -1079,38 +1064,5 @@ public final class AppDriver: @unchecked Sendable {
         case .unsupportedVersion(let file, let diags):
             return .projectUnsupportedVersion(file, diagnostics: diags)
         }
-    }
-
-    /// Applies updated `[FieldDesignation]` to the matching source entry in
-    /// `projectFile`, returning a new `ProjectFile` with the designations merged.
-    ///
-    /// The target entry is identified by `sourcePath` — the project-relative
-    /// file path that the picker was browsing. Matching by path is correct for
-    /// both the common first-use case (entry has zero prior fields) and the
-    /// subsequent edit case (entry already has fields). The previous field-overlap
-    /// strategy silently no-oped when the entry had no prior designations.
-    ///
-    /// This is the write-back path for the picker modal save (ux-spec §3.6): when
-    /// the user confirms marks, the reducer emits `Effect.saveDesignations` and the
-    /// AppDriver calls this helper to build the updated file before persisting it.
-    private static func applyDesignations(
-        _ designations: [FieldDesignation],
-        sourcePath: String,
-        to projectFile: ProjectFile
-    ) -> ProjectFile {
-        // Replace fields only on the entry whose path matches the picker's source.
-        // All other entries are left exactly as-is.
-        let updatedSources = projectFile.sources.map { entry -> SourceEntry in
-            guard entry.path == sourcePath else { return entry }
-            return SourceEntry(path: entry.path, fields: designations)
-        }
-
-        return ProjectFile(
-            luaVersion: projectFile.luaVersion,
-            sources: updatedSources,
-            run: projectFile.run,
-            lint: projectFile.lint,
-            settings: projectFile.settings
-        )
     }
 }

@@ -89,12 +89,14 @@ func reduceMockDeleteConfirm(_ s: AppState, code: KeyCode) -> (AppState, [Effect
     } else {
         functions.remove(at: target.index)
     }
-    s.mockStore = MockStore(values: values, functions: functions)
+    let store = MockStore(values: values, functions: functions)
+    s.mockStore = store
     // Clamp the cursor to the new selectable count.
     let newCount = values.count + functions.count
     s.navigator.mockSelectedIndex = max(0, min(s.navigator.mockSelectedIndex, newCount - 1))
     if newCount == 0 { s.navigator.inMockSection = false }
-    return (s, [.saveMockStore(s.mockStore)])
+    updateLoadedProject(&s) { $0.replacing(mocks: store) }
+    return (s, [.saveMockStore(store)])
 }
 
 // MARK: - Form keys
@@ -274,6 +276,7 @@ private func commit(_ s: AppState, _ store: MockStore) -> (AppState, [Effect]) {
     s.mockStore = store
     s.mockFormState = nil
     s.focus = .pane(.navigator)
+    updateLoadedProject(&s) { $0.replacing(mocks: store) }
     return (s, [.saveMockStore(store)])
 }
 

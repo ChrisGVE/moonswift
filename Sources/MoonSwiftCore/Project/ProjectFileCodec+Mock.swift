@@ -186,7 +186,10 @@ enum ProjectFileCodecMock {
     /// spurious empty table appears in the TOML output.
     static func encodeMockStore(_ store: MockStore, into table: TOMLTable) {
         guard !store.isEmpty else {
-            table["mock"] = nil
+            // Assigning nil to a TOMLTable key does nothing; it must be removed.
+            // Entries that did not decode are not in `store`: a table holding
+            // only those is left for the user to repair.
+            if !decodeMockStore(from: table).0.isEmpty { table.remove(at: "mock") }
             return
         }
 

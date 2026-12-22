@@ -179,6 +179,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - While sources load, the navigator lists them, with a spinner after 100 ms. It
   used to show `(empty)`. A source that fails to load at startup now shows its
   error in the code pane instead of staying at `Loading…` (#30).
+- Changes to `moonswift.toml` made in the app no longer undo each other. Saving
+  after a pane resize, a mock edit or a designation change used to erase the
+  other changes made since the project was opened. Deleting the last mock now
+  removes it from the file, and new designations show up without a reload.
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

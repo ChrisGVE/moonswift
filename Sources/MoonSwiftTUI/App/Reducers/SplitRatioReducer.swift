@@ -42,6 +42,21 @@ func applySplitRatios(_ s: inout AppState, settings: SettingsConfig) {
 
 // MARK: - Absolute → ratio (persist on resize)
 
+/// Record the current layout in the loaded project and auto-save it.
+func persistSplit(_ s: AppState) -> (AppState, [Effect]) {
+    var s = s
+    let effects = splitPersistEffects(s)
+    for case .persistSplitRatios(let navigatorSplit, let bottomSplit) in effects {
+        updateLoadedProject(&s) {
+            $0.replacing(
+                settings: SettingsConfig(
+                    theme: $0.settings.theme, navigatorSplit: navigatorSplit,
+                    bottomSplit: bottomSplit))
+        }
+    }
+    return (s, effects)
+}
+
 /// Build the auto-save effect for the current layout after a split resize.
 ///
 /// Returns `[.persistSplitRatios(...)]` when a project is loaded (so there is a
