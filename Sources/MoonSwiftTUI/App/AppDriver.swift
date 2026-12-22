@@ -223,6 +223,10 @@ public final class AppDriver: @unchecked Sendable {
     public func run() -> Int32 {
         // Fire the .appStarted event to kick off source loading and pre-warm.
         channel.post(.appStarted)
+        // The terminal size queued by Main.swift comes first in the same batch.
+        // Counting this moment as a render keeps the flood guard from drawing
+        // between the two, which showed a frame without the project's sources.
+        lastRenderTime = Date()
 
         while quitCode == nil {
             let events = channel.waitAndDrainAll()
