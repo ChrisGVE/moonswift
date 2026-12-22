@@ -53,6 +53,9 @@ public final class RatatuiKitBackend: RenderBackend {
     /// Accumulates `cellRun` commands within a frame; flushed once in `flush()`.
     private let cellBuffer = CellBuffer()
 
+    /// Default style of the current frame; painted under everything else.
+    private var frameStyle: CellStyle = .default
+
     // MARK: Init
 
     /// Wraps an already-initialized `Terminal`.
@@ -78,6 +81,8 @@ public final class RatatuiKitBackend: RenderBackend {
         // This replaces the old per-call clearWidget, which was itself a
         // standalone terminal.draw and part of the black-screen render model.
         try terminal.beginFrame()
+        frameStyle = defaultStyle
+        try paintBase(rect: Rect(x: 0, y: 0, width: size.cols, height: size.rows))
     }
 
     public func flush() throws {
@@ -169,6 +174,8 @@ public final class RatatuiKitBackend: RenderBackend {
 
     public func clear(rect: Rect) throws {
         try clearWidget(handle: terminal.rawHandle, rect: rect)
+        // The shim clears to the terminal's own background, not the theme's.
+        try paintBase(rect: rect)
     }
 
     // MARK: Cell command
@@ -209,6 +216,15 @@ public final class RatatuiKitBackend: RenderBackend {
     }
 
     // MARK: - Private helpers
+
+    /// Gives every cell of `rect` the frame's default colours, so that cells no
+    /// command writes to match the ones that are written.
+    private func paintBase(rect: Rect) throws {
+        guard frameStyle != .default else { return }
+        let widget = try ParagraphWidget()
+        try widget.setStyle(frameStyle)
+        try widget.draw(handle: terminal.rawHandle, rect: rect)
+    }
 
     /// Builds the title-bar display line: left label then right-aligned badges,
     /// eliding badges right-to-left when they do not fit (ux-spec §1.6).

@@ -562,6 +562,18 @@ struct HLAttrsCellStyleTests {
         #expect(style.bg == 0xFF0000)
     }
 
+    @Test("hlAttrsToCellStyle with reverse and no colours swaps the default colours")
+    func hlAttrsReverseDefaults() {
+        let attrs = HLAttrs(
+            fg: nil, bg: nil,
+            bold: false, italic: false, underline: false, reverse: true
+        )
+        let style = hlAttrsToCellStyle(
+            attrs, defaultStyle: CellStyle(fg: 0xF8F8F2, bg: 0x282A36))
+        #expect(style.fg == 0x282A36)
+        #expect(style.bg == 0xF8F8F2)
+    }
+
     @Test("hlAttrsToCellStyle with nil fg/bg uses 0xFFFF_FFFF sentinel")
     func hlAttrsNilColors() {
         let attrs = HLAttrs(

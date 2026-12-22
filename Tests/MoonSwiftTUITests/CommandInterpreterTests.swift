@@ -531,3 +531,81 @@ private func matchesKind(_ call: RecordingRenderBackend.BackendCall, _ kind: Cal
     default: return false
     }
 }
+
+// MARK: - Frame default colours
+
+/// A style that leaves a colour unset takes it from the frame's default style.
+/// Otherwise the terminal's own background shows through every highlighted
+/// token, next to unstyled text drawn on `pane_bg`.
+@Suite("CommandInterpreter — frame default colours")
+struct FrameDefaultColourTests {
+
+    private let unset: UInt32 = 0xFFFF_FFFF
+    private let frame = CellStyle(fg: 0xF8F8F2, bg: 0x282A36)
+    private let rect = Rect(x: 0, y: 0, width: 20, height: 5)
+
+    private func calls(
+        _ command: RenderCommand, frame: CellStyle
+    ) throws -> [RecordingRenderBackend.BackendCall] {
+        let backend = RecordingRenderBackend()
+        try CommandInterpreter(backend: backend).apply([
+            .beginFrame(size: TerminalSize(cols: 100, rows: 30), defaultStyle: frame), command,
+        ])
+        return backend.calls
+    }
+
+    @Test("unset background and foreground come from the frame; set ones and modifiers stay")
+    func cellRunResolves() throws {
+        let keyword = CellStyle(fg: 0xFF79C6, bg: unset, mods: 0x0001)
+        let selection = CellStyle(fg: unset, bg: 0x44475A)
+        #expect(
+            try calls(.cellRun(col: 0, row: 0, text: "a", style: keyword), frame: frame).contains(
+                .cellRun(
+                    col: 0, row: 0, text: "a",
+                    style: CellStyle(fg: 0xFF79C6, bg: 0x282A36, mods: 0x0001))))
+        #expect(
+            try calls(.cellRun(col: 0, row: 0, text: "a", style: selection), frame: frame).contains(
+                .cellRun(
+                    col: 0, row: 0, text: "a", style: CellStyle(fg: 0xF8F8F2, bg: 0x44475A))))
+    }
+
+    @Test("spans, titles, highlights and borders resolve too")
+    func widgetsResolve() throws {
+        let border = CellStyle(fg: 0xBD93F9)
+        let resolved = CellStyle(fg: 0xBD93F9, bg: 0x282A36)
+        let titled = BlockConfig(titleSpans: [Span("t", style: border)])
+        let resolvedTitled = BlockConfig(titleSpans: [Span("t", style: resolved)])
+
+        #expect(
+            try calls(
+                .paragraph(rect: rect, lines: [[Span("a", style: border)], []], block: titled),
+                frame: frame
+            ).contains(
+                .paragraph(
+                    rect: rect, lines: [[Span("a", style: resolved)], []], block: resolvedTitled)))
+        #expect(
+            try calls(
+                .navigatorList(
+                    rect: rect, items: [Span("a", style: border)], selectedIndex: 0,
+                    title: [Span("t", style: border)], highlightStyle: border),
+                frame: frame
+            ).contains(
+                .navigatorList(
+                    rect: rect, items: [Span("a", style: resolved)], selectedIndex: 0,
+                    title: [Span("t", style: resolved)], highlightStyle: resolved)))
+        #expect(
+            try calls(.block(rect: rect, config: titled, borderStyle: border), frame: frame)
+                .contains(.block(rect: rect, config: resolvedTitled, borderStyle: resolved)))
+        #expect(
+            try calls(.titleBar(rect: rect, left: "l", badges: [], style: border), frame: frame)
+                .contains(.titleBar(rect: rect, left: "l", badges: [], style: resolved)))
+    }
+
+    @Test("without theme colours (NO_COLOR) nothing is coloured")
+    func noColorStaysUnset() throws {
+        let bold = CellStyle(mods: 0x0001)
+        #expect(
+            try calls(.cellRun(col: 0, row: 0, text: "a", style: bold), frame: .default)
+                .contains(.cellRun(col: 0, row: 0, text: "a", style: bold)))
+    }
+}

@@ -38,6 +38,16 @@ public struct CellStyle: Sendable, Equatable {
 
     /// Terminal-default style: no explicit colours, no modifiers.
     public static let `default` = CellStyle()
+
+    /// Returns this style with each unset colour (`0xFFFFFFFF`) taken from
+    /// `base`. Modifiers are kept as they are.
+    public func fillingUnsetColors(from base: CellStyle) -> CellStyle {
+        CellStyle(
+            fg: fg == 0xFFFF_FFFF ? base.fg : fg,
+            bg: bg == 0xFFFF_FFFF ? base.bg : bg,
+            mods: mods
+        )
+    }
 }
 
 // MARK: - CellWriter (testability seam)

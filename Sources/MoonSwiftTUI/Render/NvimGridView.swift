@@ -185,17 +185,17 @@ private func resolveStyle(hlId: Int, grid: NvimGridState, defaultStyle: CellStyl
 ///
 /// Colour encoding follows the shim's contract:
 ///   - 24-bit RGB: packed as `0x00RRGGBB` (bits 0–23).
-///   - `nil` fg/bg: use the `CellStyle` sentinel `0xFFFF_FFFF` (terminal default).
+///   - `nil` fg/bg: the colour of `defaultStyle`.
 /// The `reverse` attribute swaps fg and bg after mapping.
 ///
 /// Modifier bit encoding matches the shim macro values (Renderer.swift §Style helpers):
 ///   BOLD = 0x0001, ITALIC = 0x0002, UNDERLINE = 0x0004.
 func hlAttrsToCellStyle(_ attrs: HLAttrs, defaultStyle: CellStyle) -> CellStyle {
-    var fg: UInt32 = attrs.fg ?? 0xFFFF_FFFF
-    var bg: UInt32 = attrs.bg ?? 0xFFFF_FFFF
+    var fg: UInt32 = attrs.fg ?? defaultStyle.fg
+    var bg: UInt32 = attrs.bg ?? defaultStyle.bg
 
     if attrs.reverse {
-        // Swap fg ↔ bg, treating 0xFFFF_FFFF (default) as transparent.
+        // Swap fg ↔ bg, default colours included.
         let tmpFg = fg
         fg = bg
         bg = tmpFg

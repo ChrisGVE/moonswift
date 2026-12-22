@@ -171,6 +171,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   newline to JSON/TOML values, and `u` cannot undo past the opened text (#26).
 - A clean checkout builds again: the YAML grammar is vendored, because its
   upstream repository was deleted (#28).
+- The theme background covers the whole screen. Highlighted code, borders and
+  empty space used to show the terminal's own background, which left dark
+  patches around every token, in the code pane and in embedded nvim.
 - The navigator lists sources in project-file order, so a project always opens on
   the same source. The order used to depend on which file loaded first (#29).
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
