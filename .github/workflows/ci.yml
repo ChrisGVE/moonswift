@@ -7,7 +7,8 @@
 #       builds and tests the Swift package in source mode with the freshly
 #       built shim artifact from job (1).
 #
-# Runners: the swift job runs a two-arch matrix.
+# Runners: the shim job runs on macos-15-intel; the swift job runs a two-arch
+# matrix.
 #   • macos-15-intel (x86_64) — PRIMARY, blocking. MoonSwift's first target
 #     machine is Intel (development happens on x86_64); this gate must be green.
 #   • macos-15 (arm64) — secondary, non-blocking (continue-on-error). Keeps
@@ -74,7 +75,9 @@ jobs:
   # run manually in that directory (Makefile `test` target: cargo test).
   shim:
     name: Shim (Rust)
-    runs-on: macos-15
+    # The swift job waits for this one, so it runs on the blocking architecture.
+    # On arm64, a shortage of those runners stopped the Intel gate as well.
+    runs-on: macos-15-intel
 
     defaults:
       run:
@@ -103,9 +106,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/ratatui-ffi/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust/ratatui-ffi/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-x86_64-${{ hashFiles('rust/ratatui-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-${{ runner.os }}-
+            cargo-${{ runner.os }}-x86_64-
 
       # Formatting check — equivalent to `cargo fmt --check`.
       # A diff fails the job; contributors run `cargo fmt` locally to fix.
