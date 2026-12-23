@@ -283,13 +283,14 @@ public enum WriteBackCoordinator {
         do {
             tree = try decodeTree(text, format: format, document: document)
         } catch {
-            return .failure(.reparseFailed("Decode failed: \(error.localizedDescription)"))
+            return .failure(
+                .reparseFailed("the file on disk cannot be parsed: \(error.localizedDescription)"))
         }
 
         // 3. Evaluate to get concrete resolved-step paths.
         let matches = expression.evaluate(on: tree)
         guard let firstMatch = matches.first else {
-            return .failure(.reparseFailed("JSONPath matched no node in current data"))
+            return .failure(.reparseFailed("the field is no longer in the file"))
         }
 
         // 4. Extract [ResolvedStep] from the NormalizedPath.
@@ -305,7 +306,7 @@ public enum WriteBackCoordinator {
                 document: document
             )
         } catch {
-            return .failure(.reparseFailed("Span location failed: \(error.localizedDescription)"))
+            return .failure(.reparseFailed(error.localizedDescription))
         }
 
         return .success(spanLocation.byteRange)
@@ -379,9 +380,9 @@ public enum WriteBackCoordinator {
     }
 
     /// Thrown by `readFile` when the file has grown past `structuredFileSizeLimit`.
-    private struct ReadFileSizeError: Error {
+    private struct ReadFileSizeError: LocalizedError {
         let message: String
-        var localizedDescription: String { message }
+        var errorDescription: String? { message }
     }
 
     /// Write `data` atomically to `url` on the background I/O queue.

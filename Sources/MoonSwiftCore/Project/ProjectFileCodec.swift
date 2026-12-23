@@ -304,6 +304,18 @@ public enum CodecError: Error, Sendable {
     case missingRequiredKey(String)
 }
 
+/// The text shown to the user, through `localizedDescription`.
+extension CodecError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .parseFailure(let underlying):
+            return parseErrorMessage(underlying)
+        case .missingRequiredKey(let key):
+            return "the key \"\(key)\" is missing"
+        }
+    }
+}
+
 // Custom `Equatable` so tests can pattern-match without comparing `Error`.
 extension CodecError: Equatable {
     public static func == (lhs: CodecError, rhs: CodecError) -> Bool {

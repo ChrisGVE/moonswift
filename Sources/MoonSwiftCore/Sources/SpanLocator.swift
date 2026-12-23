@@ -92,6 +92,20 @@ public enum SpanLocatorError: Error, Sendable, Equatable {
     case nodeNotFound
 }
 
+/// The text shown to the user, through `localizedDescription`.
+extension SpanLocatorError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .parseFailed:
+            return "the file cannot be parsed"
+        case .yamlAliasAtDesignatedPath:
+            return "the field is a YAML alias — designate the anchor"
+        case .nodeNotFound:
+            return "the field was not found in the file"
+        }
+    }
+}
+
 // MARK: - SpanLocator
 
 /// Stateless, format-aware tree-sitter span locator.

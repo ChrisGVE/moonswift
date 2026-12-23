@@ -247,3 +247,17 @@ public enum StoreError: Error, Sendable {
     /// The file could not be written to disk.
     case saveFailure(url: URL, underlying: Error)
 }
+
+/// The text shown to the user, through `localizedDescription`.
+extension StoreError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .fileAlreadyExists(let url):
+            return "\(url.lastPathComponent) already exists"
+        case .codecFailure(let error):
+            return error.localizedDescription
+        case .saveFailure(let url, let underlying):
+            return "\(url.lastPathComponent) cannot be written: \(underlying.localizedDescription)"
+        }
+    }
+}

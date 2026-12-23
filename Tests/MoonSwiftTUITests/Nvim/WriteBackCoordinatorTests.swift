@@ -349,3 +349,53 @@ struct SizeCapTests {
         #expect(result.newData == nil)
     }
 }
+
+// MARK: - Reasons of a failed re-location
+
+@Suite("WriteBackCoordinator — reasons of a failed save")
+struct WriteBackFailureReasonTests {
+
+    /// Loads `$.scripts.init` from a YAML file, replaces the file with `changed`,
+    /// and overwrites it.
+    private func overwrite(changed: String) async throws -> WriteBackCoordinator.Outcome {
+        let dir = try WriteBackFixtures.tempDir()
+        let fileURL = try WriteBackFixtures.copyFixture("scripts.yaml", into: dir)
+        let provenance = try WriteBackFixtures.structuredProvenance(
+            fileURL: fileURL, jsonpath: "$.scripts.init", format: .yaml)
+        try Data(changed.utf8).write(to: fileURL)
+        let result = await WriteBackCoordinator.write(
+            fragment: LuaSourceFragment(code: "return 1", provenance: provenance),
+            editedText: "return 2",
+            projectRoot: dir,
+            lintService: MockLintService(),
+            force: true
+        )
+        #expect(try Data(contentsOf: fileURL) == Data(changed.utf8), "The file must not change")
+        return result.outcome
+    }
+
+    @Test("the field became a YAML alias")
+    func aliasAtWriteBack() async throws {
+        let outcome = try await overwrite(changed: "base: &b return 1\nscripts:\n  init: *b\n")
+        #expect(
+            outcome
+                == .spliceError(.reparseFailed("the field is a YAML alias — designate the anchor")))
+    }
+
+    @Test("the field is gone")
+    func fieldGone() async throws {
+        let outcome = try await overwrite(changed: "scripts:\n  other: return 1\n")
+        #expect(outcome == .spliceError(.reparseFailed("the field is no longer in the file")))
+    }
+
+    @Test("the file on disk no longer parses")
+    func malformedFile() async throws {
+        let outcome = try await overwrite(changed: "scripts:\n  init: [1\n")
+        guard case .spliceError(.reparseFailed(let reason)) = outcome else {
+            Issue.record("Expected .reparseFailed, got \(outcome)")
+            return
+        }
+        #expect(reason.hasPrefix("the file on disk cannot be parsed: "))
+        #expect(reason.contains("line "))
+    }
+}

@@ -171,8 +171,8 @@ functions.
 |---------|-------|----------------------|
 | `.success` | Write completed | Reload source; status-bar "saved" |
 | `.validateReadableRejection` | File type, size, or path-escape violation | Status-bar: "Cannot read file: \<reason\>" |
-| `.spliceError(.reparseFailed)` | Syntax pre-pass or re-location failed | Status-bar: format-specific diagnostic |
-| `.spliceError(other)` | SpanSplicer validation failure | Status-bar: format-specific diagnostic |
+| `.spliceError(.reparseFailed)` | The file on disk does not parse, the field is gone or is a YAML alias, or the edited file would not parse | Status-bar: "Write failed: \<reason\>" |
+| `.spliceError(other)` | SpanSplicer validation failure | Status-bar: "Write failed: \<reason\>" |
 | `.ioFailure` | Read or write I/O error | Status-bar: "Write failed: \<reason\>" |
 | `.conflictDetected` | Content hash mismatch | Conflict modal: `[r]/[o]/[d]/[c]` |
 

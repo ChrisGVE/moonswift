@@ -141,6 +141,26 @@ struct WriteBackFailedMappingTests {
         #expect(next.transient?.text == "Write failed: boom")
     }
 
+    @Test("a reason that already says 'Write failed' is not prefixed twice")
+    func ioFailurePrefixedOnce() {
+        let s = wboMakeNvimPaneState()
+        let (next, _) = wboApply(s, .writeBackFailed(.ioFailure("Write failed: disk full")))
+        #expect(next.transient?.text == "Write failed: disk full")
+    }
+
+    @Test(
+        ".spliceError shows its reason",
+        arguments: [
+            (SpliceError.reparseFailed("boom"), "Write failed: boom"),
+            (.spanLeak, "Write failed: the edit would change text outside the field"),
+            (.fieldMismatch, "Write failed: the saved field would differ from the edited text"),
+            (.unrepresentable("NUL"), "Write failed: the file format cannot hold this text: NUL"),
+        ])
+    func spliceErrorReason(error: SpliceError, expected: String) {
+        let (next, _) = wboApply(wboMakeNvimPaneState(), .writeBackFailed(.spliceError(error)))
+        #expect(next.transient?.text == expected)
+    }
+
     @Test(".spliceError produces a 'Write failed:' transient")
     func failedSpliceError() {
         let s = wboMakeNvimPaneState()

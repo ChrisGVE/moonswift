@@ -577,3 +577,22 @@ struct NvimRPCClientTests {
         client.shutdownReader()
     }
 }
+
+// MARK: - Error descriptions
+
+@Suite("NvimRPCError — text shown to the user")
+struct NvimRPCErrorDescriptionTests {
+
+    @Test("an nvim error shows its message, without the error type")
+    func remoteErrorMessage() {
+        let error: any Error = NvimRPCError.remoteError(
+            .array([.int(0), .string("E37: No write since last change")]))
+        #expect(error.localizedDescription == "E37: No write since last change")
+    }
+
+    @Test("a closed connection says so")
+    func connectionClosedMessage() {
+        let error: any Error = NvimRPCError.connectionClosed
+        #expect(error.localizedDescription == "the connection to nvim is closed")
+    }
+}

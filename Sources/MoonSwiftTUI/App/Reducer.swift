@@ -600,7 +600,8 @@ private func reduceWriteBackFailed(
     case .spliceError(let err):
         message = "Write failed: \(err.localizedDescription)"
     case .ioFailure(let reason):
-        message = "Write failed: \(reason)"
+        // The coordinator's own write step already says "Write failed".
+        message = reason.hasPrefix("Write failed") ? reason : "Write failed: \(reason)"
     case .conflictDetected, .success, .syntaxPrePassBlocked:
         // These outcomes are handled by their own AppEvent cases and should
         // never arrive as writeBackFailed. Log defensively and no-op.
@@ -1366,7 +1367,6 @@ private func reduceNavigatorFilter(
 
 // MARK: - Code pane key dispatch table
 
-private func reduceCodePaneKey(
 /// Moves the code pane's scroll offset and cursor back to the last line when they
 /// are past the end of the displayed source. The state must hold the line that is
 /// drawn: the next key starts from it, and `b` and `K` read it.
@@ -1379,6 +1379,7 @@ private func keepingCodePaneInSource(_ s: AppState) -> AppState {
     return s
 }
 
+private func reduceCodePaneKey(
     _ s: AppState,
     code: KeyCode,
     modifiers: KeyModifiers

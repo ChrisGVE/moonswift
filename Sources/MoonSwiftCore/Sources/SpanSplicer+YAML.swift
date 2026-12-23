@@ -133,7 +133,9 @@ extension SpanSplicer {
         do {
             newTree = try decodeYAML(newText, document: document)
         } catch {
-            return .failure(.reparseFailed(error.localizedDescription))
+            return .failure(
+                .reparseFailed(
+                    "the edited file would not be valid YAML: \(error.localizedDescription)"))
         }
 
         // --- Validation (2): bytes outside the replaced region are unchanged. ---

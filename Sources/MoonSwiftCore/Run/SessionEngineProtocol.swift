@@ -60,6 +60,10 @@ public enum SessionEngineError: Error, Sendable, Equatable, CustomStringConverti
     }
 }
 
+extension SessionEngineError: LocalizedError {
+    public var errorDescription: String? { description }
+}
+
 // MARK: - SessionEngineProtocol
 
 /// The long-lived session engine seam.

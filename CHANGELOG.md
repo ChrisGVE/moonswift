@@ -201,6 +201,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   end of the source. The cursor used to be kept far below the last line (#34).
 - Line numbers from 1000 on show in full; only their first three digits used to
   show (#35). The inline diagnostic no longer covers the border of the pane.
+- A failed save says why, for example that the field became a YAML alias or is no
+  longer in the file. It used to read `The operation couldn’t be completed`
+  (#20). The same goes for errors from nvim, from saving `moonswift.toml` and
+  from starting the Lua engine.
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

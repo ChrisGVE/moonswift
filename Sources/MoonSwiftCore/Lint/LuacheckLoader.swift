@@ -35,6 +35,10 @@ enum LuacheckLoaderError: Error, CustomStringConvertible {
     }
 }
 
+extension LuacheckLoaderError: LocalizedError {
+    var errorDescription: String? { description }
+}
+
 // MARK: - Module discovery
 
 /// Walk the luacheck vendor directory in the MoonSwiftCore bundle and return a

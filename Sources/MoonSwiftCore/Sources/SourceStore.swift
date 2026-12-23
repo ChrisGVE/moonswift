@@ -543,7 +543,8 @@ public final class SourceStore: Sendable {
                 // usable. An error diagnostic is posted to signal the problem.
                 let diag = Diagnostic(
                     severity: .error,
-                    message: "✖ \(filename): span location failed for \"\(normalizedJSONPath)\": \(error)",
+                    message: "✖ \(filename): span location failed for \"\(normalizedJSONPath)\": "
+                        + error.localizedDescription,
                     source: .sourceLoad
                 )
                 events.append(.failed(id: id, state: .failed(diag)))
