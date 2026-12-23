@@ -197,6 +197,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The code pane draws a very long file as fast as a short one; it used to split
   the whole file into lines on every frame (#32). Files with CRLF line ends are
   highlighted at the right columns.
+- `k`, `b` and `K` work after `G` in the code pane, and after any jump past the
+  end of the source. The cursor used to be kept far below the last line (#34).
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

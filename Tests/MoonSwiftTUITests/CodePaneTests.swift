@@ -153,13 +153,13 @@ struct CodePaneScrollTests {
         #expect(next.codePane.cursorLine == 0)
     }
 
-    @Test("G jumps to large sentinel value (renderer clamps)")
+    @Test("G jumps to the last line")
     func gCapitalJumpsToBottom() {
         var (state, _) = codePaneState(code: "a\nb\nc")
         state.codePane.scrollOffset = 0
         let (next, _) = reduce(state, .key(.char("G"), modifiers: []))
-        #expect(next.codePane.scrollOffset > 100, "G must set a large scroll offset")
-        #expect(next.codePane.cursorLine > 100)
+        #expect(next.codePane.scrollOffset == 2)
+        #expect(next.codePane.cursorLine == 2)
     }
 
     @Test("G with the redundant Shift modifier still jumps to bottom (crossterm decode)")
@@ -170,8 +170,51 @@ struct CodePaneScrollTests {
         var (state, _) = codePaneState(code: "a\nb\nc")
         state.codePane.scrollOffset = 0
         let (next, _) = reduce(state, .key(.char("G"), modifiers: [.shift]))
-        #expect(next.codePane.scrollOffset > 100, "Shift+G must set a large scroll offset")
-        #expect(next.codePane.cursorLine > 100)
+        #expect(next.codePane.scrollOffset == 2)
+        #expect(next.codePane.cursorLine == 2)
+    }
+
+    @Test("After G, k moves up one line and b sets a breakpoint on the last line")
+    func keysWorkAfterG() {
+        let (state, id) = codePaneState(code: "a\nb\nc")
+        let (bottom, _) = reduce(state, .key(.char("G"), modifiers: []))
+
+        let (up, _) = reduce(bottom, .key(.char("k"), modifiers: []))
+        #expect(up.codePane.scrollOffset == 1)
+        #expect(up.codePane.cursorLine == 1)
+
+        let (marked, _) = reduce(bottom, .key(.char("b"), modifiers: []))
+        #expect(marked.breakpoints[id] == [3])
+    }
+
+    @Test("j, d and f stop at the last line", arguments: ["j", "d", "f"] as [Unicode.Scalar])
+    func downKeysStopAtLastLine(key: Unicode.Scalar) {
+        var (state, _) = codePaneState(code: "a\nb\nc")
+        for _ in 0..<5 {
+            (state, _) = reduce(state, .key(.char(key), modifiers: []))
+        }
+        #expect(state.codePane.scrollOffset == 2)
+        #expect(state.codePane.cursorLine == 2)
+    }
+
+    @Test(":N<Enter> past the end jumps to the last line")
+    func colonJumpPastEnd() {
+        var (state, _) = codePaneState(code: "a\nb\nc")
+        state.codePane.colonCommand = "99"
+        let (next, _) = reduce(state, .key(.enter, modifiers: []))
+        #expect(next.codePane.scrollOffset == 2)
+        #expect(next.codePane.cursorLine == 2)
+    }
+
+    @Test("A source that got shorter: the next key starts from its last line")
+    func keyAfterSourceShrank() {
+        var (state, id) = codePaneState(code: "a\nb\nc")
+        state.codePane.scrollOffset = 20
+        state.codePane.cursorLine = 20
+        let (marked, _) = reduce(state, .key(.char("b"), modifiers: []))
+        #expect(marked.breakpoints[id] == [3])
+        let (up, _) = reduce(state, .key(.char("k"), modifiers: []))
+        #expect(up.codePane.cursorLine == 1)
     }
 
     @Test("Renderer clamps scroll beyond content length to last line")

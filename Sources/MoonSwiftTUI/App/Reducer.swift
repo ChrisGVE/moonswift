@@ -1009,7 +1009,8 @@ private func reduceKey(
     // that would normally be global (e.g. `q`, which would otherwise quit).
     // This mirrors how Vim intercepts command-line input before normal bindings.
     if case .pane(.codePane) = s.focus, s.codePane.colonCommand != nil {
-        return reduceColonCommand(s, code: code, modifiers: modifiers)
+        let (next, effects) = reduceColonCommand(s, code: code, modifiers: modifiers)
+        return (keepingCodePaneInSource(next), effects)
     }
 
     // Filter interception: when the navigator is focused and a filter is active,
@@ -1029,7 +1030,10 @@ private func reduceKey(
     case .pane(.navigator):
         return reduceNavigatorKey(s, code: code, modifiers: modifiers)
     case .pane(.codePane):
-        return reduceCodePaneKey(s, code: code, modifiers: modifiers)
+        // Before the key too: the source can have got shorter since the last one.
+        let (next, effects) = reduceCodePaneKey(
+            keepingCodePaneInSource(s), code: code, modifiers: modifiers)
+        return (keepingCodePaneInSource(next), effects)
     case .pane(.bottomPane):
         return reduceBottomPaneKey(s, code: code, modifiers: modifiers)
     default:
@@ -1363,6 +1367,18 @@ private func reduceNavigatorFilter(
 // MARK: - Code pane key dispatch table
 
 private func reduceCodePaneKey(
+/// Moves the code pane's scroll offset and cursor back to the last line when they
+/// are past the end of the displayed source. The state must hold the line that is
+/// drawn: the next key starts from it, and `b` and `K` read it.
+private func keepingCodePaneInSource(_ s: AppState) -> AppState {
+    guard let sid = s.selection, case .loaded(let fragment) = s.sources[sid] else { return s }
+    var s = s
+    let lastLine = max(0, fragment.lines.count - 1)
+    s.codePane.scrollOffset = min(s.codePane.scrollOffset, lastLine)
+    s.codePane.cursorLine = min(s.codePane.cursorLine, lastLine)
+    return s
+}
+
     _ s: AppState,
     code: KeyCode,
     modifiers: KeyModifiers
@@ -1413,7 +1429,7 @@ private func reduceCodePaneKey(
         return (s, [])
 
     case (.char("G"), []):
-        // Jump to bottom — renderer clamps; use a large sentinel value.
+        // Jump to bottom: the caller moves this back to the last line.
         s.codePane.scrollOffset = Int.max / 2
         s.codePane.cursorLine = Int.max / 2
         return (s, [])
