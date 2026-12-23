@@ -191,6 +191,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The optional lua-language-server starts with the project. It used to start only
   after a `<C-r>` reload, so its diagnostics were missing until then. Its startup
   notification no longer prints a message over the screen.
+- Errors in `moonswift.toml` and in JSON, YAML and TOML sources show the reason,
+  with the line for TOML and YAML, wrapped to the pane. They used to read `The
+  operation couldn’t be completed`.
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

@@ -37,11 +37,13 @@ struct ProjectStoreLoadFromStringTests {
         }
     }
 
-    @Test("malformed diagnostic message mentions moonswift.toml")
-    func malformedDiagnosticMentionsFile() {
-        let result = ProjectStore.loadFromString("bad [[[")
+    @Test("malformed diagnostic gives the parser's reason and line")
+    func malformedDiagnosticGivesReason() {
+        let result = ProjectStore.loadFromString("a = 1\nlua_version = = \"5.4\"")
         if case let .malformed(diag) = result {
-            #expect(diag.message.contains("moonswift.toml") || diag.message.contains("TOML"))
+            #expect(
+                diag.message
+                    == "Error while parsing value: could not determine value type, line 2")
         } else {
             Issue.record("Expected .malformed but got \(result)")
         }

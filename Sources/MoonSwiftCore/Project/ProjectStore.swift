@@ -35,7 +35,8 @@ public enum ProjectStore {
         case loaded(ProjectFile, [Diagnostic])
 
         /// The TOML was syntactically invalid (malformed TOML).
-        /// The project cannot be used until fixed.
+        /// The project cannot be used until fixed. The message does not name the
+        /// file: the code pane puts `moonswift.toml: ` before it.
         case malformed(Diagnostic)
 
         /// The file was decoded but `lua_version` is not "5.4". The project
@@ -85,7 +86,7 @@ public enum ProjectStore {
         } catch {
             return .malformed(
                 .projectError(
-                    "could not read moonswift.toml: \(error.localizedDescription)"
+                    "could not read the file: \(error.localizedDescription)"
                 )
             )
         }
@@ -125,17 +126,9 @@ public enum ProjectStore {
             // `error` is `CodecError` (typed throws from ProjectFileCodec.decode).
             switch error {
             case .parseFailure(let underlying):
-                return .malformed(
-                    .projectError(
-                        "moonswift.toml is not valid TOML: \(underlying.localizedDescription)"
-                    )
-                )
+                return .malformed(.projectError(parseErrorMessage(underlying)))
             case .missingRequiredKey(let key):
-                return .malformed(
-                    .projectError(
-                        "moonswift.toml is missing required key \"\(key)\""
-                    )
-                )
+                return .malformed(.projectError("missing required key \"\(key)\""))
             }
         }
 

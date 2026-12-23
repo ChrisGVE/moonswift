@@ -941,20 +941,6 @@ public final class AppDriver: @unchecked Sendable {
                 )
             }
             return .pickerTreeReady(id, tree: tree, errorMessage: nil)
-        } catch let e as TreeDecoderError {
-            let msg: String
-            switch e {
-            case .jsonMalformed(let r): msg = r
-            case .yamlMalformed(let r): msg = r
-            case .tomlMalformed(let r): msg = r
-            case .yamlDocumentIndexOutOfRange(let req, let avail):
-                msg = "document \(req) requested but only \(avail) available"
-            case .nestingTooDeep:
-                msg = "File nesting too deep (exceeds safe recursion limit)"
-            case .tooManyNodes:
-                msg = "File too large to browse (node count exceeds safe limit)"
-            }
-            return .pickerTreeReady(id, tree: nil, errorMessage: msg)
         } catch {
             return .pickerTreeReady(id, tree: nil, errorMessage: error.localizedDescription)
         }

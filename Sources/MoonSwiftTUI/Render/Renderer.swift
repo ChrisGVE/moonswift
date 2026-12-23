@@ -475,10 +475,10 @@ private func renderCodePane(
     if case .malformed(let diag) = state.project {
         let errorStyle = tokenStyle(.error, theme: theme)
         let dimmed = dimStyle(theme)
-        let lines: [[Span]] = [
-            [Span("✖ Project file error", style: errorStyle)],
-            [],
-            [Span("moonswift.toml: \(diag.message)", style: errorStyle)],
+        let message = wrapText("moonswift.toml: \(diag.message)", width: Int(inner.width))
+        var lines: [[Span]] = [[Span("✖ Project file error", style: errorStyle)], []]
+        lines += message.map { [Span($0, style: errorStyle)] }
+        lines += [
             [],
             [Span("Edit the file to correct the error, then press <C-r> to reload.", style: dimmed)],
         ]
@@ -511,8 +511,7 @@ private func renderCodePane(
         let msg = "✖ File not found: \(selectionID.path)"
         return [.paragraph(rect: inner, lines: [[Span(msg, style: tokenStyle(.error, theme: theme))]], block: nil)]
     case .failed(let diagnostic):
-        let msg = "✖ Cannot parse \(selectionID.path)\n\n\(diagnostic.message)"
-        return paragraphLines(msg, rect: inner, style: tokenStyle(.error, theme: theme))
+        return renderFailedSource(selectionID, message: diagnostic.message, rect: inner, theme: theme)
     case .loading, nil:
         return [.paragraph(rect: inner, lines: [[Span("Loading…", style: dimStyle(theme))]], block: nil)]
     }
@@ -534,6 +533,21 @@ private func renderEmptyStatePrompt(rect: Rect, theme: ThemeState) -> [RenderCom
         [Span(line2, style: dimStyle(theme))],
     ]
     return [.paragraph(rect: rect, lines: lines, block: nil)]
+}
+
+/// Renders the error of a source that could not be loaded (ux-spec §4.2).
+///
+/// The diagnostic is worded for the bottom pane, where it starts with
+/// `✖ Cannot parse <filename>: `. Here that is the heading, so it is not repeated.
+private func renderFailedSource(
+    _ id: SourceID, message: String, rect: Rect, theme: ThemeState
+) -> [RenderCommand] {
+    let filename = (id.path as NSString).lastPathComponent
+    let prefix = "✖ Cannot parse \(filename): "
+    let reason = message.hasPrefix(prefix) ? String(message.dropFirst(prefix.count)) : message
+    let lines = wrapText("✖ Cannot parse \(filename)\n\n\(reason)", width: Int(rect.width))
+    return paragraphLines(
+        lines.joined(separator: "\n"), rect: rect, style: tokenStyle(.error, theme: theme))
 }
 
 /// Builds a paragraph command from a newline-separated string.
