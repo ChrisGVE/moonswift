@@ -1041,9 +1041,11 @@ private func renderCodePaneSourceWithHover(
     rect: Rect,
     theme: ThemeState
 ) -> [RenderCommand] {
-    let gutterWidth: UInt16 = 4
-    let contentWidth = Int(rect.width) - Int(gutterWidth)
-    let contentCol = rect.x + gutterWidth
+    // One mark, then the line number: as wide as the last one, at least 3 digits.
+    let numberWidth = max(3, String(lines.count).count)
+    let gutterWidth = 1 + numberWidth
+    let contentWidth = Int(rect.width) - gutterWidth
+    let contentCol = rect.x + UInt16(gutterWidth)
     let visibleRows = Int(rect.height)
 
     // Build a per-line span lookup for the visible range.
@@ -1072,9 +1074,10 @@ private func renderCodePaneSourceWithHover(
         // (ux-spec §3.5 — discrete single-tick pulse; see design note below).
         let isPulseLine = !isCursor && (codePane.jumpPulseLine == lineIdx)
 
-        // Gutter cell: 1 mark character + 3 right-aligned line-number digits.
+        // Gutter cell: 1 mark character + the right-aligned line number.
         let gutterText = formatGutterCell(
             lineNumber: lineNumber,
+            numberWidth: numberWidth,
             mark: mark,
             isCursor: isCursor,
             noColor: theme.capability == .noColor
@@ -1116,7 +1119,8 @@ private func renderCodePaneSourceWithHover(
         // emitted if there is at least one more terminal row available.
         if isCursor, let hover = hoverDiagnostic, termRow < Int(rect.y) + visibleRows {
             let hRow = UInt16(termRow)
-            let hoverText = buildHoverText(hover: hover, contentWidth: Int(rect.width))
+            let hoverText = buildHoverText(
+                hover: hover, gutterWidth: gutterWidth, totalWidth: Int(rect.width))
             let hoverStyle = tokenStyle(.dim, theme: theme)
             commands.append(
                 .cellRun(col: rect.x, row: hRow, text: hoverText, style: hoverStyle)
@@ -1143,12 +1147,9 @@ struct HoverDiagnostic {
 
 /// Builds the hover row text for a diagnostic (ux-spec §6.7).
 ///
-/// Format: spaces × column + "^ " + message, truncated to `maxWidth`.
-/// The caret `^` is placed at the diagnostic column; 2 leading spaces provide
-/// visual separation from the gutter (gutter is 4 wide; caret follows the gap).
-private func buildHoverText(hover: HoverDiagnostic, contentWidth: Int) -> String {
-    let gutterWidth = 4
-    let totalWidth = gutterWidth + contentWidth
+/// Format: blank gutter + spaces × column + "^ " + message, padded or cut to
+/// `totalWidth`, the width of the pane with its gutter.
+private func buildHoverText(hover: HoverDiagnostic, gutterWidth: Int, totalWidth: Int) -> String {
     // The gutter area of the hover row is left blank (spaces), matching the
     // gutter width. Within the content area the caret is placed at the
     // diagnostic column position (0-based within the line).
@@ -1177,12 +1178,13 @@ private func hoverDiagnosticForLine(
     return HoverDiagnostic(message: diag.message, column: diag.column ?? 0)
 }
 
-/// Formats the 4-character gutter cell for one code line.
+/// Formats the gutter cell for one code line.
 ///
-/// Layout: `[mark][lineNum padded to 3 chars]`.
+/// Layout: `[mark][lineNum padded to numberWidth chars]`.
 /// Mark: `E` (error), `W` (warning), `▶`/`>` (cursor), ` ` (blank).
 private func formatGutterCell(
     lineNumber: Int,
+    numberWidth: Int,
     mark: GutterMark?,
     isCursor: Bool,
     noColor: Bool
@@ -1204,9 +1206,8 @@ private func formatGutterCell(
         markChar = " "
     }
     let numStr = String(lineNumber)
-    // Right-justify line number in 3 characters.
-    let padded = numStr.count < 3 ? String(repeating: " ", count: 3 - numStr.count) + numStr : numStr
-    return String(markChar) + padded
+    let padding = String(repeating: " ", count: max(0, numberWidth - numStr.count))
+    return String(markChar) + padding + numStr
 }
 
 /// Returns the gutter cell style for a line.

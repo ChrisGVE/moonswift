@@ -552,7 +552,7 @@ Tables rendered shallow with `{…}` beyond depth 2. `nil` and no-return both di
 
 ### 6.6 Gutter marks in the code pane
 
-The gutter is rendered left of line numbers using the cell-level API. [PRD F4.2, ARCH §2 Renderer row]
+The gutter is rendered left of line numbers using the cell-level API. [PRD F4.2, ARCH §2 Renderer row] Line numbers are right-aligned and as wide as the last line number of the source, with a minimum of 3 digits. [UX]
 
 | Mark | Character | Color token | Condition |
 |------|-----------|-------------|-----------|

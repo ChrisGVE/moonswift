@@ -118,6 +118,23 @@ struct CodePaneGutterTests {
         let gutter = runs.first { $0.text == " 100" }
         #expect(gutter != nil, "Line 100 gutter must be ' 100' (mark + 3-digit number)")
     }
+
+    @Test("From 1000 lines on, the gutter is as wide as the last line number")
+    func gutterWidensForLongSources() {
+        let code = (1...1000).map { _ in "x" }.joined(separator: "\n")
+        var (state, _) = codePaneState(code: code)
+        state.codePane.scrollOffset = 998
+        state.codePane.cursorLine = 999
+        let innerX = computeLayout(size: stdSize, paneLayout: state.paneLayout).codePane.x + 1
+        let runs = cellRuns(render(state, size: stdSize))
+
+        // Both numbers show whole and right-aligned, and the source text starts after them.
+        let gutter = runs.filter { $0.col == innerX }.map(\.text)
+        #expect(gutter.contains("  999"))
+        #expect(gutter.contains("▶1000"))
+        #expect(runs.contains { $0.col == innerX + 5 && $0.text.hasPrefix("x") })
+        #expect(!runs.contains { $0.col == innerX + 4 && $0.text.hasPrefix("x") })
+    }
 }
 
 // MARK: - Scroll boundary tests
@@ -427,6 +444,20 @@ struct CodePaneHoverTests {
                 Issue.record("No ^ found in hover text")
             }
         }
+    }
+
+    @Test("The hover row follows a wider gutter and stays inside the pane")
+    func hoverRowWithWideGutter() throws {
+        let code = (1...1000).map { _ in "x" }.joined(separator: "\n")
+        var (state, _) = codePaneState(code: code)
+        state.bottomPane.diagnostics = [
+            Diagnostic(severity: .error, line: 1, column: 5, message: "err", source: .luacheck)
+        ]
+        let pane = computeLayout(size: stdSize, paneLayout: state.paneLayout).codePane
+        let runs = cellRuns(render(state, size: stdSize))
+        let hover = try #require(runs.first { $0.text.contains("^ err") })
+        #expect(hover.text.hasPrefix(String(repeating: " ", count: 10) + "^ err"))
+        #expect(hover.text.count == Int(pane.width) - 2, "The row must not cover the pane border")
     }
 
     @Test("No hover row when cursor is not on a diagnostic line")

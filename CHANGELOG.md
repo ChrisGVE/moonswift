@@ -199,6 +199,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   highlighted at the right columns.
 - `k`, `b` and `K` work after `G` in the code pane, and after any jump past the
   end of the source. The cursor used to be kept far below the last line (#34).
+- Line numbers from 1000 on show in full; only their first three digits used to
+  show (#35). The inline diagnostic no longer covers the border of the pane.
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).
