@@ -168,8 +168,11 @@ OUT are every credential a developer shell carries; examples (NOT exhaustive):
 ## Diagnostics flow and degradation
 
 `LuaLSClient` (`Sources/MoonSwiftTUI/LuaLS/LuaLSClient.swift`) is a long-lived
-actor owned by the `AppDriver`. On project load (`Effect.spawnLuaLS`) it tears
-down any prior child, prepares the cache, and spawns the server. The current
+actor owned by the `AppDriver`. On project load, at startup and on `<C-r>`
+(`Effect.spawnLuaLS`), it tears down any prior child, prepares the cache, and
+spawns the server. `LuaLSNotificationFilter` drops the notifications that the LSP
+library does not know, such as the server's own `$/hello`: the library would
+`print` a message about each one over the TUI. The current
 code fragment is pushed to the server as a full-document sync
 (`Effect.lualsSync`, emitted alongside each `.lint`), and the server's published
 diagnostics are mapped (`LuaLSDiagnosticMapper`: LSP 0-based line/character →

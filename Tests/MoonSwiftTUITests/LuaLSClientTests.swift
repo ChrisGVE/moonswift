@@ -173,6 +173,32 @@ struct LuaLSClientTests {
         #expect(stopped)
     }
 
+    @Test("A chunk holding only an unknown notification is not delivered empty")
+    func transportSkipsEmptyChunks() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("luals-fake-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let server = dir.appendingPathComponent("server")
+        try #"""
+        #!/bin/sh
+        printf 'Content-Length: 20\r\n\r\n{"method":"$/hello"}'
+        sleep 0.3
+        printf 'Content-Length: 8\r\n\r\n{"id":1}'
+        """#.write(to: server, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: server.path)
+
+        let proc = try LuaLSProcess.spawn(
+            executablePath: server.path, workspace: dir, environment: [:], onExit: { _ in })
+        defer { proc.terminate() }
+        var chunks: [Data] = []
+        for await chunk in proc.dataChannel.dataSequence {
+            chunks.append(chunk)
+        }
+        #expect(chunks == [Data("Content-Length: 8\r\n\r\n{\"id\":1}".utf8)])
+    }
+
     @Test("Non-executable path is rejected by the transport")
     func transportRejectsNonExecutable() {
         #expect(throws: LuaLSProcessError.self) {

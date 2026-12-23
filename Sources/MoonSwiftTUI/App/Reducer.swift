@@ -861,6 +861,7 @@ private func reduceAppStarted(_ s: AppState) -> (AppState, [Effect]) {
     }
 
     var effects: [Effect] = [.loadSources, .prewarmLint]
+    if case .loaded = s.project { effects.append(.spawnLuaLS) }
 
     // Start the tick for the loading spinner and any active transient.
     if let tick = armTickIfNeeded(s) {

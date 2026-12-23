@@ -188,6 +188,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   disabled there, because its marks could not be saved (#33).
 - `<C-p>` opens `moonswift.toml` when the file is malformed or its Lua version is
   unsupported. It used to answer `No project file to open` in both cases.
+- The optional lua-language-server starts with the project. It used to start only
+  after a `<C-r>` reload, so its diagnostics were missing until then. Its startup
+  notification no longer prints a message over the screen.
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

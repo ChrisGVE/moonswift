@@ -16,7 +16,8 @@
 //   - stdout delivery is via an `AsyncStream` continuation (Sendable), fed from
 //     the readability handler.
 //
-// Upstream: LuaLSEnvironment (curated env), the resolved executable path
+// Upstream: LuaLSEnvironment (curated env), LuaLSNotificationFilter, the
+//           resolved executable path
 // Downstream: LuaLSClient (wraps the DataChannel in a JSONRPCServerConnection)
 
 import Foundation
@@ -114,14 +115,18 @@ final class LuaLSProcess: @unchecked Sendable {
 
         let (stream, continuation) = AsyncStream<Data>.makeStream()
 
-        // Deliver stdout bytes to the data sequence; an empty read is EOF.
+        // Deliver stdout bytes to the data sequence; an empty read is EOF. The
+        // handler's calls are serial, so the filter needs no lock.
+        nonisolated(unsafe) var filter = LuaLSNotificationFilter()
         stdout.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
                 continuation.finish()
             } else {
-                continuation.yield(data)
+                // The framing library traps on an empty chunk, so send none.
+                let messages = filter.filter(data)
+                if !messages.isEmpty { continuation.yield(messages) }
             }
         }
 

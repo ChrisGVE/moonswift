@@ -102,6 +102,18 @@ struct ReducerLifecycleTests {
         #expect(hasPrewarm, "appStarted must return .prewarmLint")
     }
 
+    @Test("appStarted starts lua-language-server only for a supported project")
+    func appStartedSpawnsLuaLS() {
+        func spawns(_ project: ProjectState) -> Bool {
+            reduce(AppState(project: project), .appStarted).1.contains {
+                if case .spawnLuaLS = $0 { true } else { false }
+            }
+        }
+        #expect(spawns(.loaded(ProjectFile(luaVersion: "5.4"), diagnostics: [])))
+        #expect(!spawns(.unsupportedVersion(ProjectFile(luaVersion: "5.3"))))
+        #expect(!spawns(.none))
+    }
+
     @Test("appStarted seeds mockStore from the loaded project (issue #24)")
     func appStartedSeedsDeclaredMocks() {
         // The startup seed (Main.swift) loads the ProjectFile into `project`
