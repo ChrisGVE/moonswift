@@ -133,11 +133,30 @@ public struct LuaSourceFragment: Sendable, Equatable {
     /// surrounding quotes or delimiters.
     public let code: String
 
+    /// The lines of `code`, split once when the source loads: the code pane reads
+    /// them on every frame, whatever the length of the file.
+    public let lines: [Substring]
+
     /// Positional and identity metadata linking this text to its on-disk origin.
     public let provenance: FragmentProvenance
 
     public init(code: String, provenance: FragmentProvenance) {
         self.code = code
+        self.lines = sourceLines(code)
         self.provenance = provenance
     }
+
+    /// `lines` follows from `code`, so it is not compared.
+    public static func == (lhs: LuaSourceFragment, rhs: LuaSourceFragment) -> Bool {
+        lhs.code == rhs.code && lhs.provenance == rhs.provenance
+    }
+}
+
+/// Splits `text` at each line feed. A final line feed gives an empty last line.
+///
+/// It splits the UTF-8 bytes, because `split(separator: "\n")` on characters
+/// misses the line ends of a CRLF file: Swift reads `\r\n` as one character.
+public func sourceLines(_ text: String) -> [Substring] {
+    text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+        .map(Substring.init)
 }

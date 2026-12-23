@@ -198,6 +198,27 @@ struct RenderPerfTests {
             "Render alone took \(elapsed) — over PRD target of 50 ms"
         )
     }
+
+    /// The time to draw must not grow with the file: only the visible lines are
+    /// read (issue #32).
+    @Test("render of a 200,000-line file < 50 ms at 200×60")
+    func renderLongFile() {
+        let lineCount = 200_000
+        var state = stateWithFragment(luaFixtureFragment(lineCount: lineCount))
+        if let id = state.selection {
+            state.highlight[id] = (0..<lineCount).map {
+                HighlightSpan(line: $0, column: 0, length: 5, tokenKind: .keyword)
+            }
+        }
+        state.codePane.scrollOffset = lineCount / 2
+        state.codePane.cursorLine = lineCount / 2
+        let size = TerminalSize(cols: 200, rows: 60)
+        let elapsed = measureSync {
+            _ = render(state, size: size)
+        }
+        print("[perf] render of \(lineCount) lines at 200×60: \(elapsed)")
+        #expect(elapsed < .milliseconds(50), "Render of a long file took \(elapsed)")
+    }
 }
 
 // MARK: - 2. Cancellation latency (MOONSWIFT_LUASWIFT_22 gate)

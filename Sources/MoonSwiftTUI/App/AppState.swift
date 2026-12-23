@@ -816,6 +816,7 @@ public struct AppState: Sendable {
     ///
     /// Entries are added by the reducer when it handles `.highlightReady`.
     /// The renderer reads only this copy — it never parses source text.
+    /// Each source's spans are ordered by line.
     public var highlight: [SourceID: [HighlightSpan]]
 
     // MARK: Catalog availability

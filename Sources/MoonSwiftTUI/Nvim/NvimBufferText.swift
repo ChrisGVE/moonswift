@@ -19,7 +19,7 @@ import MoonSwiftCore
 enum NvimBufferText {
 
     static func lines(for fragment: LuaSourceFragment) -> [String] {
-        var lines = fragment.code.components(separatedBy: "\n")
+        var lines = fragment.lines.map(String.init)
         if isWholeFile(fragment), lines.count > 1, lines.last == "" {
             lines.removeLast()
         }

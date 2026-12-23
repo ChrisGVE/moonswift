@@ -984,7 +984,7 @@ private func renderCodePaneWithSource(
     rect: Rect,
     theme: ThemeState
 ) -> [RenderCommand] {
-    let lines = fragment.code.components(separatedBy: "\n")
+    let lines = fragment.lines
     // Clamp scroll and cursor offsets so they never exceed the last valid line.
     let maxOffset = max(0, lines.count - 1)
     let startLine = min(codePane.scrollOffset, maxOffset)
@@ -1006,6 +1006,18 @@ private func renderCodePaneWithSource(
     )
 }
 
+/// The index of the first span at or after `line`. `spans` is ordered by line, so
+/// a binary search finds it without reading the whole file's spans on each frame.
+private func firstSpanIndex(in spans: [HighlightSpan], fromLine line: Int) -> Int {
+    var low = 0
+    var high = spans.count
+    while low < high {
+        let middle = (low + high) / 2
+        if spans[middle].line < line { low = middle + 1 } else { high = middle }
+    }
+    return low
+}
+
 /// Renders the code pane source, optionally including a single-row inline
 /// diagnostic hover below the cursor line (ux-spec §6.7).
 ///
@@ -1014,13 +1026,13 @@ private func renderCodePaneWithSource(
 ///   - startLine: The first visible line index (0-based, already clamped).
 ///   - cursorLineIdx: The 0-based cursor line index (already clamped).
 ///   - codePane: The current code pane scroll/cursor state.
-///   - highlights: Syntax spans for the visible area.
+///   - highlights: Syntax spans of the whole source, ordered by line.
 ///   - hoverDiagnostic: If non-nil, a hover row is inserted directly below the
 ///     cursor line. Format: `"  ^ <message>"` indented to the diagnostic column.
 ///   - rect: The inner rectangle of the code pane (border already excluded).
 ///   - theme: The active theme state.
 private func renderCodePaneSourceWithHover(
-    lines: [String],
+    lines: [Substring],
     startLine: Int,
     cursorLineIdx: Int,
     codePane: CodePaneState,
@@ -1039,7 +1051,8 @@ private func renderCodePaneSourceWithHover(
     // hover row potentially pushing one source line off the bottom.
     let scanEnd = min(startLine + visibleRows + 1, lines.count)
     var spansByLine: [Int: [HighlightSpan]] = [:]
-    for span in highlights where span.line >= startLine && span.line < scanEnd {
+    let firstSpan = firstSpanIndex(in: highlights, fromLine: startLine)
+    for span in highlights[firstSpan...].prefix(while: { $0.line < scanEnd }) {
         spansByLine[span.line, default: []].append(span)
     }
 
@@ -1050,7 +1063,7 @@ private func renderCodePaneSourceWithHover(
 
     while termRow < Int(rect.y) + visibleRows, lineIdx < lines.count {
         let row = UInt16(termRow)
-        let lineText = lines[lineIdx]
+        let lineText = String(lines[lineIdx])
         let lineNumber = lineIdx + 1
         let mark = codePane.gutterMarks[lineIdx]
         let isCursor = lineIdx == cursorLineIdx

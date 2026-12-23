@@ -194,6 +194,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Errors in `moonswift.toml` and in JSON, YAML and TOML sources show the reason,
   with the line for TOML and YAML, wrapped to the pane. They used to read `The
   operation couldn’t be completed`.
+- The code pane draws a very long file as fast as a short one; it used to split
+  the whole file into lines on every frame (#32). Files with CRLF line ends are
+  highlighted at the right columns.
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

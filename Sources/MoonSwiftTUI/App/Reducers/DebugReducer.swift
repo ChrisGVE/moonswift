@@ -65,7 +65,7 @@ func reduceBreakpointToggle(_ s: AppState) -> (AppState, [Effect]) {
 
     // Context guard 3: cursor line must be a valid code line.
     let cursorLine0 = s.codePane.cursorLine  // 0-based
-    let fragmentLineCount = fragment.code.components(separatedBy: "\n").count
+    let fragmentLineCount = fragment.lines.count
     guard cursorLine0 >= 0, cursorLine0 < fragmentLineCount else {
         return disabledTransient(s, text: "Cursor is not on a code line")
     }

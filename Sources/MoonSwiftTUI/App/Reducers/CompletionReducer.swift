@@ -155,10 +155,9 @@ func reduceHoverReady(_ s: AppState, item: CompletionItem?) -> (AppState, [Effec
 /// loaded or the cursor index is out of range.
 func currentCodeLine(_ s: AppState) -> String? {
     guard let sid = s.selection, case .loaded(let fragment) = s.sources[sid] else { return nil }
-    let lines = fragment.code.components(separatedBy: "\n")
     let idx = s.codePane.cursorLine
-    guard idx >= 0, idx < lines.count else { return nil }
-    return lines[idx]
+    guard fragment.lines.indices.contains(idx) else { return nil }
+    return String(fragment.lines[idx])
 }
 
 /// Extract the completion prefix from a line: the trailing run of identifier and
