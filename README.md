@@ -208,4 +208,5 @@ silently reuse a stale shim topology (see ARCHITECTURE.md §5.4).
 
 ## License
 
-[Apache 2.0](LICENSE)
+[Apache 2.0](LICENSE). The vendored third-party code keeps its own license, named
+in the `LICENSE` or `NOTICE` file next to it.

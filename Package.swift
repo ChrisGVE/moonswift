@@ -224,7 +224,7 @@ let package = Package(
         .target(
             name: "CTreeSitterTOML",
             path: "Sources/CTreeSitterTOML",
-            exclude: ["NOTICE"],
+            exclude: ["NOTICE", "LICENSE"],
             sources: [
                 "src/parser.c",
                 "src/scanner.c",
