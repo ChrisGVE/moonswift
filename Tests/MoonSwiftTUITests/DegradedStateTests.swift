@@ -60,7 +60,7 @@ private func loadedState() -> (AppState, SourceID) {
 /// Returns an `AppState` with project set to `.unsupportedVersion("5.3")`.
 private func unsupportedVersionState() -> AppState {
     var (s, _) = loadedState()
-    s.project = .unsupportedVersion("5.3")
+    s.project = .unsupportedVersion(ProjectFile(luaVersion: "5.3"))
     return s
 }
 
@@ -542,7 +542,7 @@ struct UnsupportedVersionTests {
     @Test("r is blocked when version unsupported: transient, no .run effect")
     func rIsBlocked() {
         var (state, _) = loadedState()
-        state.project = .unsupportedVersion("5.3")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.3"))
         let (next, effects) = reduce(state, .key(.char("r"), modifiers: []))
         let hasRun = effects.contains {
             if case .run = $0 { return true }
@@ -555,7 +555,7 @@ struct UnsupportedVersionTests {
     @Test("l is blocked when version unsupported: transient, no .lint effect")
     func lIsBlocked() {
         var (state, _) = loadedState()
-        state.project = .unsupportedVersion("5.3")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.3"))
         let (next, effects) = reduce(state, .key(.char("l"), modifiers: []))
         let hasLint = effects.contains {
             if case .lint = $0 { return true }
@@ -568,7 +568,7 @@ struct UnsupportedVersionTests {
     @Test("r transient for unsupported version matches ux-spec §3.7 exact text")
     func rTransientText() {
         var (state, _) = loadedState()
-        state.project = .unsupportedVersion("5.3")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.3"))
         let (next, _) = reduce(state, .key(.char("r"), modifiers: []))
         let expected = "Run disabled: unsupported Lua version. Edit moonswift.toml and press <C-r>."
         #expect(
@@ -579,7 +579,7 @@ struct UnsupportedVersionTests {
     @Test("l transient for unsupported version matches ux-spec §3.7 exact text")
     func lTransientText() {
         var (state, _) = loadedState()
-        state.project = .unsupportedVersion("5.3")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.3"))
         let (next, _) = reduce(state, .key(.char("l"), modifiers: []))
         let expected = "Lint disabled: unsupported Lua version. Edit moonswift.toml and press <C-r>."
         #expect(
@@ -590,7 +590,7 @@ struct UnsupportedVersionTests {
     @Test("unsupported version 5.3 label appears correctly in header")
     func versionLabelInHeader() {
         var state = AppState()
-        state.project = .unsupportedVersion("5.3")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.3"))
         let cmds = render(state, size: minSize())
         let texts = cellRunTexts(cmds)
         #expect(

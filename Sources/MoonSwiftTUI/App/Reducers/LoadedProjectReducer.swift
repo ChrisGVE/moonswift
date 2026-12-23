@@ -1,11 +1,11 @@
 // File: Sources/MoonSwiftTUI/App/Reducers/LoadedProjectReducer.swift
 // Location: MoonSwiftTUI/App/Reducers/
 // Role: Keeps the project held in AppState equal to what is saved in
-//       moonswift.toml.
+//       moonswift.toml, and replaces everything derived from it on a reload.
 //
-// Upstream: AppState, ProjectFile (MoonSwiftCore)
-// Downstream: Reducer.swift (picker save), SplitRatioReducer.swift,
-//             MockFormReducer.swift
+// Upstream: AppState, ProjectFile (MoonSwiftCore), SourceLoadReducer.swift
+// Downstream: Reducer.swift (.projectLoaded, .projectUnsupportedVersion, picker
+//             save), SplitRatioReducer.swift, MockFormReducer.swift
 
 import MoonSwiftCore
 
@@ -17,4 +17,26 @@ import MoonSwiftCore
 func updateLoadedProject(_ s: inout AppState, _ change: (ProjectFile) -> ProjectFile) {
     guard case .loaded(let file, let diagnostics) = s.project else { return }
     s.project = .loaded(change(file), diagnostics: diagnostics)
+}
+
+/// Replaces everything that came from the previous project file with the content
+/// of `file`, whose sources are listed again as loading.
+func resetForReloadedProject(_ s: inout AppState, file: ProjectFile) {
+    s.sources = [:]
+    s.navigatorOrder = []
+    s.selection = nil
+    beginSourceLoading(&s, entries: file.sources)
+    // F5.4: the live mock values belong to the previous run; the next run fills
+    // them again.
+    s.mockStore = file.mocks
+    s.mockLiveState = nil
+    s.navigator.inMockSection = false
+    s.navigator.mockSelectedIndex = 0
+    applySplitRatios(&s, settings: file.settings)
+    // F7b: clear all three diagnostic sources, so the tab and the gutter show
+    // nothing from the previous project.
+    s.bottomPane.luacheckDiagnostics = []
+    s.bottomPane.lualsDiagnostics = []
+    s.bottomPane.prePassDiagnostic = nil
+    remergeDiagnostics(&s)
 }

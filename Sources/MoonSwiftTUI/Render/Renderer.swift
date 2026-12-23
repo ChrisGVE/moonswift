@@ -182,8 +182,8 @@ private func renderTitleBar(state: AppState, rect: Rect, theme: ThemeState) -> [
     if case .loaded(let file, _) = state.project, file.run.config == .unrestricted {
         badges.append("[unrestricted]")
     }
-    if case .unsupportedVersion(let v) = state.project {
-        badges.append("[Lua \(v): unsupported]")
+    if case .unsupportedVersion(let file) = state.project {
+        badges.append("[Lua \(file.luaVersion): unsupported]")
     }
     if case .quickFile = state.launch {
         badges.append("[no project]")
@@ -1288,9 +1288,9 @@ private func renderBottomPane(
     var contentStartY = inner.y + 1
     var contentHeight = inner.height - 1
 
-    if case .unsupportedVersion(let v) = state.project, contentHeight >= 1 {
+    if case .unsupportedVersion(let file) = state.project, contentHeight >= 1 {
         let headerRect = Rect(x: inner.x, y: contentStartY, width: inner.width, height: 1)
-        let headerText = "✖ Lua version \"\(v)\" is not supported. MoonSwift P1 supports Lua 5.4 only."
+        let headerText = "✖ Lua version \"\(file.luaVersion)\" is not supported. MoonSwift P1 supports Lua 5.4 only."
         let truncated =
             headerText.count > Int(inner.width)
             ? String(headerText.prefix(Int(inner.width)))
@@ -1724,8 +1724,8 @@ private func buildLeftIndicators(state: AppState, cols: Int) -> String {
         full.append("[linting…]")
         short.append("[lint]")
     }
-    if case .unsupportedVersion(let v) = state.project {
-        full.append("[Lua \(v): unsupported]")
+    if case .unsupportedVersion(let file) = state.project {
+        full.append("[Lua \(file.luaVersion): unsupported]")
         short.append("[unsup]")
     }
     if case .quickFile = state.launch {

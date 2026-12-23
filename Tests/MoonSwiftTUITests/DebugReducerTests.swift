@@ -154,7 +154,7 @@ struct DebugRunPreconditionTests {
     @Test("C-g with unsupported Lua version emits unavailable transient")
     func unsupportedVersionTransient() {
         var (state, _) = stateWithCode()
-        state.project = .unsupportedVersion("5.1")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.1"))
         let (next, _) = reduce(state, .key(.char("g"), modifiers: .ctrl))
         #expect(next.transient?.text == "Debugging unavailable for this Lua version.")
     }

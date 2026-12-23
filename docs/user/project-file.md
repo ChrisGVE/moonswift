@@ -27,9 +27,10 @@ lua_version = "5.4"
 ```
 
 Any other value loads the project in a degraded read-only state: sources are
-browsable and syntax-highlighted, but run and lint are disabled. A persistent
-error header is shown in the bottom pane and the status bar shows
-`[Lua X.X: unsupported]`.
+browsable and syntax-highlighted, but run, lint and the field picker are
+disabled. A persistent error header is shown in the bottom pane and the status
+bar shows `[Lua X.X: unsupported]`. Press `<C-p>` to edit the file, then `<C-r>`
+to reload it.
 
 ---
 

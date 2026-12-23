@@ -298,6 +298,10 @@ The `?` help overlay is a centered modal (max 60 columns × 20 rows), rendered u
    ```
    Run disabled: unsupported Lua version. Edit moonswift.toml and press <C-r>.
    ```
+   The project is read-only: MoonSwift does not write `moonswift.toml` in this state. `m` therefore does not open the picker and shows:
+   ```
+   Picker disabled: unsupported Lua version. Edit moonswift.toml and press <C-r>.
+   ```
 5. `<C-p>` opens the project file in `$EDITOR`; `<C-r>` reloads after editing.
 6. On reload with a supported version: normal state is restored without restart. [PRD F2, §6.1]
 

@@ -648,7 +648,7 @@ UI thread; nothing else holds mutable UI truth:
 AppState
 ├── launch: LaunchMode (.project(root) | .quickFile(URL) | .empty)
 ├── project: ProjectState (.none | .loaded(ProjectFile, [Diagnostic])
-│            | .malformed(Diagnostic) | .unsupportedVersion(String))
+│            | .malformed(Diagnostic) | .unsupportedVersion(ProjectFile))
 ├── sources: [SourceID: SourceState]      // loading | loaded | missing | failed
 │            (all entries start .loading — loads are always async, §3a)
 │            + ordered navigator listing

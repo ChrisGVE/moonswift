@@ -251,6 +251,6 @@ private func projectState(from result: ProjectStore.LoadResult) -> ProjectState 
         // Degrade to unsupported-version state (ux-spec §3.7). The diagnostics
         // are not stored in ProjectState — they are only needed by the runtime
         // reload path (AppDriver.projectEvent), where the reducer handles them.
-        return .unsupportedVersion(file.luaVersion)
+        return .unsupportedVersion(file)
     }
 }

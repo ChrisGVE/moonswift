@@ -183,6 +183,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   after a pane resize, a mock edit or a designation change used to erase the
   other changes made since the project was opened. Deleting the last mock now
   removes it from the file, and new designations show up without a reload.
+- A project with an unsupported `lua_version` lists and loads its sources, as
+  documented. The navigator used to stay at `(empty)`. The field picker is
+  disabled there, because its marks could not be saved (#33).
+- `<C-p>` opens `moonswift.toml` when the file is malformed or its Lua version is
+  unsupported. It used to answer `No project file to open` in both cases.
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

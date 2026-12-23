@@ -992,7 +992,7 @@ struct SnapshotErrorStateTests {
     func unsupportedVersion() throws {
         var state = AppState()
         state.theme = ThemeEngine.resolve(capability: .truecolor)
-        state.project = .unsupportedVersion("5.1")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.1"))
         state.bottomPane.activeTab = .output
         let grid = try renderGrid(state: state, cols: 80, rows: 24)
         try assertSnapshot(grid: grid, name: "error_unsupported_lua_version")

@@ -90,26 +90,7 @@ public func reduce(_ state: AppState, _ event: AppEvent) -> (AppState, [Effect])
 
     case .projectLoaded(let file, let diagnostics):
         s.project = .loaded(file, diagnostics: diagnostics)
-        // Clear stale sources and navigator order so entries from the previous
-        // project file do not persist after a C-r reload.
-        s.sources = [:]
-        s.navigatorOrder = []
-        s.selection = nil
-        beginSourceLoading(&s, entries: file.sources)
-        // F5.4: load declared mocks; reset the mock-section cursor + live cache
-        // (stale on reload — repopulated on the next run).
-        s.mockStore = file.mocks
-        s.mockLiveState = nil
-        s.navigator.inMockSection = false
-        s.navigator.mockSelectedIndex = 0
-        // F5.6: restore the saved navigator/bottom split ratios into the layout.
-        applySplitRatios(&s, settings: file.settings)
-        // F7b: every diagnostic source belongs to the previous project file —
-        // clear all three and re-merge so the tab/gutter reflect the new project.
-        s.bottomPane.luacheckDiagnostics = []
-        s.bottomPane.lualsDiagnostics = []
-        s.bottomPane.prePassDiagnostic = nil
-        remergeDiagnostics(&s)
+        resetForReloadedProject(&s, file: file)
         // Re-load sources and (re)start the optional lua-language-server.
         return (s, [.loadSources, .spawnLuaLS] + [armTickIfNeeded(s)].compactMap { $0 })
 
@@ -118,14 +99,15 @@ public func reduce(_ state: AppState, _ event: AppEvent) -> (AppState, [Effect])
         return (s, [])
 
     case .projectUnsupportedVersion(let file, _):
-        // Degrade to the unsupported-version state (ux-spec §3.7): `r` and `l`
-        // are blocked, the bottom pane shows a persistent error header, and the
-        // title bar shows `[Lua X.X: unsupported]`. The diagnostics are
-        // discarded here because they are already surfaced by the ProjectStore
-        // (they contain the "unsupported version" warning); the ProjectState
-        // enum carries only the version string the renderer needs.
-        s.project = .unsupportedVersion(file.luaVersion)
-        return (s, [])
+        // Degrade to the unsupported-version state (ux-spec §3.7): the sources
+        // load as usual, `r` and `l` are blocked, the bottom pane shows a
+        // persistent error header, and the title bar shows
+        // `[Lua X.X: unsupported]`. The diagnostics are dropped: that header
+        // already says what they say. No lua-language-server is started, since
+        // only a lint pass sends it text.
+        s.project = .unsupportedVersion(file)
+        resetForReloadedProject(&s, file: file)
+        return (s, [.loadSources] + [armTickIfNeeded(s)].compactMap { $0 })
 
     case .designationsSaved:
         // Close the picker (if open) and reload sources so the navigator
@@ -872,7 +854,7 @@ private func reduceAppStarted(_ s: AppState) -> (AppState, [Effect]) {
     // derivation half of `.projectLoaded` (the C-r reload path); the reload-
     // only stale-state clears are omitted because the seed starts empty
     // (issue #24).
-    if case .loaded(let file, _) = s.project {
+    if let file = s.project.file {
         s.mockStore = file.mocks
         applySplitRatios(&s, settings: file.settings)
         beginSourceLoading(&s, entries: file.sources)
@@ -1135,9 +1117,9 @@ private func reduceGlobalKey(
 
     // <C-p> — open project file in $EDITOR
     case (.char("p"), .ctrl):
-        if case .loaded(_, _) = s.project,
-            case .project(let root) = s.launch
-        {
+        // Also for a malformed or unsupported project file: editing it is how
+        // the user repairs it (ux-spec §3.7 step 5, §4.2).
+        if case .project(let root) = s.launch {
             let url = root.appendingPathComponent("moonswift.toml")
             return (s, [.spawnEditor(url)])
         }
@@ -2389,6 +2371,13 @@ private func openPickerOrTransient(_ s: AppState) -> (AppState, [Effect]) {
 
     guard case .project(let root) = s.launch else {
         s.transient = TransientMessage(text: "Picker requires a project")
+        return (s, [armTickIfNeeded(s)].compactMap { $0 })
+    }
+
+    // Marks are saved to moonswift.toml, which is read-only in this state.
+    if case .unsupportedVersion = s.project {
+        s.transient = TransientMessage(
+            text: "Picker disabled: unsupported Lua version. Edit moonswift.toml and press <C-r>.")
         return (s, [armTickIfNeeded(s)].compactMap { $0 })
     }
 

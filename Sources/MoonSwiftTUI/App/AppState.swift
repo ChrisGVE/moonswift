@@ -172,8 +172,21 @@ public enum ProjectState: Sendable, Equatable {
     case loaded(ProjectFile, diagnostics: [Diagnostic])
     /// The project file exists but could not be decoded (TOML parse error).
     case malformed(Diagnostic)
-    /// The project file decoded but specifies an unsupported Lua version.
-    case unsupportedVersion(String)
+    /// The project file decoded but specifies an unsupported Lua version. The
+    /// project is read-only: its sources load, but run, lint and every change to
+    /// moonswift.toml are off (ux-spec §3.7).
+    case unsupportedVersion(ProjectFile)
+
+    /// The decoded project file, whether or not its Lua version is supported.
+    ///
+    /// Use it to read the project. Code that runs, lints or saves must match
+    /// `.loaded` instead.
+    public var file: ProjectFile? {
+        switch self {
+        case .loaded(let file, _), .unsupportedVersion(let file): return file
+        case .none, .malformed: return nil
+        }
+    }
 }
 
 // MARK: - RunState

@@ -1356,7 +1356,7 @@ struct DisabledActionTests {
         state.navigatorOrder = [id]
         state.selection = id
         state.lintState = .idle
-        state.project = .unsupportedVersion("5.1")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.1"))
 
         let (next, effects) = reduce(state, .key(.char("r"), modifiers: []))
 
@@ -1405,7 +1405,7 @@ struct DisabledActionTests {
         state.navigatorOrder = [id]
         state.selection = id
         state.lintState = .idle
-        state.project = .unsupportedVersion("5.1")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.1"))
 
         let (next, effects) = reduce(state, .key(.char("l"), modifiers: []))
 

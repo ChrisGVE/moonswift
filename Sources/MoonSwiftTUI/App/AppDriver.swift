@@ -617,7 +617,7 @@ public final class AppDriver: @unchecked Sendable {
     private func executeLoadSources() {
         guard let store = sourceStore,
             let projectDir = projectDirectoryURL(),
-            case .loaded(let projectFile, _) = state.project
+            let projectFile = state.project.file
         else { return }
         store.loadAll(entries: projectFile.sources, projectRoot: projectDir)
     }
@@ -626,7 +626,7 @@ public final class AppDriver: @unchecked Sendable {
     private func executeLoadSource(id: SourceID) {
         guard let store = sourceStore,
             let projectDir = projectDirectoryURL(),
-            case .loaded(let projectFile, _) = state.project
+            let projectFile = state.project.file
         else { return }
         // Find the matching entry and load it as a one-element batch.
         if let entry = projectFile.sources.first(where: { $0.path == id.path }) {
