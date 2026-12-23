@@ -277,7 +277,7 @@ struct RendererGridBehaviourTests {
     @Test("unknown hlId falls back to default style without crashing")
     func unknownHlIdFallsBackToDefault() {
         // Use hlAttrsToCellStyle directly with a cache miss.
-        var grid = NvimGridState(width: 5, height: 1)
+        let grid = NvimGridState(width: 5, height: 1)
         // hlCache is empty — hlId 99 is unknown.
         let unknownHlId: Int = 99
         let defaultStyle = CellStyle.default

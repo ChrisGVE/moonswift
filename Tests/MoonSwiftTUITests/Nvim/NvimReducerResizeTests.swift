@@ -110,7 +110,7 @@ struct NvimReducerResizeTests {
 
     @Test("rapid resize events: latest size wins when debounce fires")
     func rapidResizeLatestSizeWins() {
-        var s = makeResizeNvimPaneState()
+        let s = makeResizeNvimPaneState()
         // First resize.
         let (s1, _) = applyResize(s, .resize(TerminalSize(cols: 90, rows: 25)))
         // Second resize overrides the first.
@@ -121,7 +121,7 @@ struct NvimReducerResizeTests {
 
     @Test("degenerate 0×0 resize does not set debounce state")
     func degenerateResizeDoesNotArmDebounce() {
-        var s = makeResizeNvimPaneState()
+        let s = makeResizeNvimPaneState()
         let (next, _) = applyResize(s, .resize(TerminalSize(cols: 0, rows: 0)))
         #expect(next.nvimPendingResize == nil)
     }
