@@ -31,7 +31,9 @@ export LUASWIFT_INCLUDE_TOMLKIT := 1
 # command line, e.g. `make install PREFIX=$HOME/.local`.
 PREFIX     ?= /usr/local
 BINDIR     := $(PREFIX)/bin
+LIBEXECDIR := $(PREFIX)/libexec/mswift
 BIN_NAME   := mswift
+BUNDLE     := MoonSwift_MoonSwiftCore.bundle
 
 # Phony targets have no corresponding files; always re-run when requested.
 .PHONY: build test clean reset shim install uninstall
@@ -121,7 +123,9 @@ reset:
 	swift package reset
 
 # ── install ─────────────────────────────────────────────────────────────────
-# Build (source mode) and copy the `mswift` binary onto PATH at $(BINDIR).
+# Build (source mode) and put `mswift` on the PATH: the program and its resource
+# bundle go side by side into $(LIBEXECDIR), and $(BINDIR) gets a symlink.
+# The program looks for the bundle beside its real file.
 #
 # Source-mode binaries link libratatui_ffi.dylib by ABSOLUTE path into this
 # repo's rust/ratatui-ffi/target/release (see otool -L). The installed binary
@@ -132,15 +136,20 @@ reset:
 # (ARCHITECTURE.md §5.4), produced by the release workflow.
 install: build
 	@echo "==> Installing $(BIN_NAME) -> $(BINDIR)/$(BIN_NAME)"
-	@mkdir -p $(BINDIR)
-	install -m 0755 $(REPO_ROOT)/.build/debug/$(BIN_NAME) $(BINDIR)/$(BIN_NAME)
+	@mkdir -p $(BINDIR) $(LIBEXECDIR)
+	install -m 0755 $(REPO_ROOT)/.build/debug/$(BIN_NAME) $(LIBEXECDIR)/$(BIN_NAME)
+	rm -rf $(LIBEXECDIR)/$(BUNDLE)
+	cp -R $(REPO_ROOT)/.build/debug/$(BUNDLE) $(LIBEXECDIR)/$(BUNDLE)
+	ln -sf $(LIBEXECDIR)/$(BIN_NAME) $(BINDIR)/$(BIN_NAME)
 	@echo "==> Installed. Run '$(BIN_NAME) --version' to verify it is on PATH."
 
 # ── uninstall ─────────────────────────────────────────────────────────────────
 # Remove the installed binary. Leaves the build tree and the repo untouched.
 uninstall:
 	@echo "==> Removing $(BINDIR)/$(BIN_NAME)"
-	@rm -f $(BINDIR)/$(BIN_NAME)
+	@rm -f $(BINDIR)/$(BIN_NAME) $(LIBEXECDIR)/$(BIN_NAME)
+	@rm -rf $(LIBEXECDIR)/$(BUNDLE)
+	@rmdir $(LIBEXECDIR) 2>/dev/null || true
 	@echo "==> Uninstalled."
 
 # ── clean ─────────────────────────────────────────────────────────────────────

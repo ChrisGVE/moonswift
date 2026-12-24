@@ -205,6 +205,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer in the file. It used to read `The operation couldn’t be completed`
   (#20). The same goes for errors from nvim, from saving `moonswift.toml` and
   from starting the Lua engine.
+- The released program starts. Version 0.1.0 crashed at launch on every machine
+  but the one that built it, because the archive lacked the folder with the lint
+  sources. The archive has it now, and if it is missing only lint is unavailable
+  (#37). `make install` puts both in `libexec/mswift`, with a symlink in `bin`.
+- A lint pass that fails shows `Lint engine error` and the reason. It used to
+  show `No diagnostics.`, as for a file without problems. Lint also works when
+  the program is installed in a folder reached through a symlink.
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

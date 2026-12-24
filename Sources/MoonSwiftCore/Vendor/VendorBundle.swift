@@ -1,19 +1,68 @@
 // File: Sources/MoonSwiftCore/Vendor/VendorBundle.swift
 // Location: Sources/MoonSwiftCore/Vendor/
-// Role: Exposes the MoonSwiftCore resource bundle to consumers of this target,
-//       including the test target. In SPM, Bundle.module is generated per-target
-//       and resolves the correct bundle for the module that declares the resource.
-//       Tests calling Bundle.module directly resolve their own test bundle; they
-//       must use moonSwiftCoreBundle to reach the vendored luacheck resources.
+// Role: Finds the MoonSwiftCore resource bundle, which holds the vendored
+//       luacheck sources, for this target and for its tests.
 //
-// Context: Consumed by LintService (F4.2) and the F4.0 spike test.
+//       SwiftPM's generated `Bundle.module` is not used, for two reasons:
+//         • it stops the whole program when the bundle is missing, although
+//           only lint needs it;
+//         • besides the folder the program was started from, it knows only the
+//           absolute path of the build folder. That hides a missing bundle on
+//           the machine that built the program, and it does not follow the
+//           symlink through which Homebrew starts it (issue 37).
+//
+// Context: Consumed by LuacheckLoader (F4.2) and the F4.0 spike test.
 
 import Foundation
 
-/// The resource bundle for MoonSwiftCore.
+/// Finds the resource bundle in the folders where a build or an installed
+/// program can have it.
+enum ResourceBundleLocator {
+    /// The name SwiftPM gives to the bundle: `<package>_<target>.bundle`.
+    static let bundleName = "MoonSwift_MoonSwiftCore.bundle"
+
+    /// The folders to search, in order.
+    ///
+    /// - Parameters:
+    ///   - mainBundle: the folder the program was started from.
+    ///   - executable: the program file. Its symlinks are resolved, because
+    ///     Homebrew and `make install` put only a symlink on the PATH.
+    ///   - codeBundle: the bundle this code was loaded from. In a test run it
+    ///     is the `.xctest` bundle, which lies beside the resource bundle.
+    static func directories(mainBundle: URL, executable: URL?, codeBundle: URL?) -> [URL] {
+        var result = [mainBundle]
+        if let executable {
+            result.append(executable.resolvingSymlinksInPath().deletingLastPathComponent())
+        }
+        if let codeBundle {
+            result.append(codeBundle.deletingLastPathComponent())
+        }
+        return result
+    }
+
+    /// The first resource bundle found in `directories`, or nil.
+    static func find(in directories: [URL]) -> Bundle? {
+        for directory in directories {
+            if let bundle = Bundle(url: directory.appendingPathComponent(bundleName)) {
+                return bundle
+            }
+        }
+        return nil
+    }
+}
+
+/// Marks this module's code, so that `Bundle(for:)` can tell where it was loaded from.
+private final class CodeLocationToken {}
+
+/// The resource bundle for MoonSwiftCore, or nil when it is not installed with
+/// the program.
 ///
-/// Use this instead of `Bundle.module` when accessing vendored resources from
-/// outside the `MoonSwiftCore` module (e.g. from test targets). `Bundle.module`
-/// resolves the *calling target's* bundle; this accessor always resolves
-/// `MoonSwiftCore`'s bundle, which contains the vendored luacheck sources.
-internal let moonSwiftCoreBundle: Bundle = Bundle.module
+/// Tests must use this too: `Bundle.module` in a test target is the test
+/// target's own bundle, which does not hold the luacheck sources.
+internal let moonSwiftCoreBundle: Bundle? = ResourceBundleLocator.find(
+    in: ResourceBundleLocator.directories(
+        mainBundle: Bundle.main.bundleURL,
+        executable: Bundle.main.executableURL,
+        codeBundle: Bundle(for: CodeLocationToken.self).bundleURL
+    )
+)

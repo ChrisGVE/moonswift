@@ -22,6 +22,11 @@ The lint engine is pre-warmed in the background after the first frame. If
 you press `l` before it is ready, a transient message appears:
 `lint engine starting…`. Try again when the transient clears.
 
+If a pass fails, the Diagnostics tab shows `✖ Lint engine error:` and the
+reason. Lint is then off until you restart `mswift`; everything else works.
+When the reason names `MoonSwift_MoonSwiftCore.bundle`, that folder is missing:
+it comes with the program and must stay in the same folder as the `mswift` file.
+
 When a precondition is not met, `l` produces a 1.5-second transient message
 and no lint pass starts.
 

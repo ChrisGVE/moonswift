@@ -14,7 +14,7 @@
 //       (F4.0) into production code, promoting the proven pattern instead of
 //       reinventing it. See docs/internals/lint.md §Loader mechanism.
 //
-// Upstream: MoonSwiftCore bundle (Vendor/luacheck .lua files via Bundle.module),
+// Upstream: MoonSwiftCore bundle (Vendor/luacheck .lua files via VendorBundle.swift),
 //           LuaSwift (LuaEngine.run)
 // Downstream: LintService (calls installPreloadShim after creating the engine)
 
@@ -51,48 +51,36 @@ extension LuacheckLoaderError: LocalizedError {
 ///   - `stages/parse.lua`                   → `"luacheck.stages.parse"`
 ///   - `builtin_standards/init.lua`         → `"luacheck.builtin_standards"`
 ///
-/// Uses `moonSwiftCoreBundle` (not `Bundle.module`) so the function works from
-/// both the production target and the test target.
-func vendoredLuacheckModules() throws -> [String: String] {
+/// `bundle` is nil when the resource bundle is not installed with the program;
+/// the function then throws, and lint reports the reason.
+func vendoredLuacheckModules(in bundle: Bundle? = moonSwiftCoreBundle) throws -> [String: String] {
+    guard let bundle else {
+        throw LuacheckLoaderError.bundleResourceMissing(
+            "\(ResourceBundleLocator.bundleName) must be in the same folder as the program")
+    }
+
     // SPM copies the entire "Vendor/luacheck" directory into the bundle root,
     // preserving only the directory name ("luacheck"), not the "Vendor/" prefix.
     // The Lua module files live one level deeper: bundle/luacheck/luacheck/*.lua
-    guard
-        let luacheckDir = moonSwiftCoreBundle.resourceURL?
-            .appendingPathComponent("luacheck")
-            .appendingPathComponent("luacheck")
-    else {
-        throw LuacheckLoaderError.bundleResourceMissing(
-            "luacheck/luacheck not found in MoonSwiftCore bundle — "
-                + "check that Package.swift declares .copy(\"Vendor/luacheck\") "
-                + "on the MoonSwiftCore target"
-        )
-    }
+    let luacheckDir = bundle.bundleURL
+        .appendingPathComponent("luacheck")
+        .appendingPathComponent("luacheck")
 
-    let fm = FileManager.default
-    guard
-        let enumerator = fm.enumerator(
-            at: luacheckDir,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        )
-    else {
-        throw LuacheckLoaderError.bundleResourceMissing(
-            "Could not enumerate \(luacheckDir.path)"
-        )
+    // The paths are relative to the folder, e.g. "stages/parse.lua". Cutting the
+    // folder off absolute paths does not work when the program is installed
+    // behind a symlink: the listing then gives the resolved paths.
+    let files = (FileManager.default.subpaths(atPath: luacheckDir.path) ?? [])
+        .filter { $0.hasSuffix(".lua") }
+    guard !files.isEmpty else {
+        throw LuacheckLoaderError.bundleResourceMissing("no luacheck sources in \(luacheckDir.path)")
     }
 
     var modules: [String: String] = [:]
-    for case let fileURL as URL in enumerator {
-        guard fileURL.pathExtension == "lua" else { continue }
-
-        // Relative path from the luacheck/ root, e.g. "stages/parse.lua".
-        let relativePath = fileURL.path
-            .replacingOccurrences(of: luacheckDir.path + "/", with: "")
-
+    for relativePath in files {
         // Derive the require()-compatible dotted module name.
         let moduleName = luaModuleName(fromRelativePath: relativePath)
-        modules[moduleName] = try String(contentsOf: fileURL, encoding: .utf8)
+        modules[moduleName] = try String(
+            contentsOf: luacheckDir.appendingPathComponent(relativePath), encoding: .utf8)
     }
     return modules
 }

@@ -133,6 +133,16 @@ passing a filesystem path into the Lua engine, which is fragile (bundle paths
 change between debug/release/device builds). The preload approach passes the
 source *content* as strings — no filesystem access from within Lua.
 
+### Where the bundle is looked for
+
+`VendorBundle.swift` searches the folder the program was started from, then the
+folder of the real program file (symlinks resolved, for Homebrew and
+`make install`), then the folder that holds the test bundle. It does not use
+SwiftPM's `Bundle.module`, which stops the program when the bundle is missing
+and otherwise falls back to the build folder, so the fault is invisible on the
+machine that built it. A missing or empty bundle is a lint engine error
+(ux-spec §4.2); the rest of the program works.
+
 ### Why the engine must be unrestricted
 
 `load()` is removed by the sandbox (`LuaEngineConfiguration.sandboxed = true`).

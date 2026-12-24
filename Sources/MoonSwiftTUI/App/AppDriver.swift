@@ -566,14 +566,21 @@ public final class AppDriver: @unchecked Sendable {
                     let diags = try await svc.lint(fragment, knownGlobals: globals)
                     channel.post(.lintFinished(diags))
                 } catch {
-                    // Engine not ready or internal failure — post empty diagnostics
-                    // so the reducer can clear the .running lint state.
-                    channel.post(.lintFinished([]))
+                    channel.post(Self.lintFailureEvent(for: error))
                 }
             }
         } else {
             channel.post(.lintFinished([]))
         }
+    }
+
+    /// The event for a lint pass that failed. An empty `.lintFinished` would
+    /// tell the user that the file has no problems (ux-spec §4.2).
+    static func lintFailureEvent(for error: any Error) -> AppEvent {
+        if case LintServiceError.engineFailed(let reason) = error {
+            return .lintEngineFailed(reason)
+        }
+        return .lintEngineFailed(String(describing: error))
     }
 
     /// Prewarm the lint engine in the background; posts `.lintEngineReady`,
