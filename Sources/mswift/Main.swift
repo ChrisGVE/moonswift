@@ -67,7 +67,9 @@ struct MoonSwift {
             run(launchMode: resolveProjectMode(at: url))
 
         case .quickFile(let url):
-            run(launchMode: .quickFile(url))
+            // The user named this file, so a symlink to it is fine. Resolved
+            // here, because source loading accepts only regular files.
+            run(launchMode: .quickFile(url.resolvingSymlinksInPath()))
         }
     }
 }
@@ -219,8 +221,8 @@ private func resolveProjectMode(at directory: URL) -> LaunchMode {
 private func loadProject(for mode: LaunchMode) -> ProjectState {
     switch mode {
     case .quickFile:
-        // Quick one-off: no project file. The seed state starts with no project;
-        // the reducer's .appStarted handler creates a synthetic source entry.
+        // Quick one-off: no project file. The reducer lists the file itself
+        // (QuickFileReducer.swift).
         return .none
 
     case .empty:

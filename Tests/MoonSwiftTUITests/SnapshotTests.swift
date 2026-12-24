@@ -909,11 +909,21 @@ struct SnapshotEmptyStateTests {
         try assertSnapshot(grid: grid, name: "empty_state_prompt")
     }
 
-    @Test("Quick-file launch shows [no project] badge in title bar")
+    @Test("Quick-file launch shows the file and the [no project] badge")
     func quickFileState() throws {
+        // Startup and load go through the reducer: a state built by hand hid
+        // that the file was never listed (issue #38).
         var state = AppState()
         state.theme = ThemeEngine.resolve(capability: .truecolor)
         state.launch = .quickFile(URL(fileURLWithPath: "/tmp/test.lua"))
+        state = reduce(state, .appStarted).0
+        state =
+            reduce(
+                state,
+                .sourceLoaded(
+                    id: SourceID(path: "test.lua"),
+                    fragment: sampleFragment(path: "test.lua", code: "print(1)"))
+            ).0
         let grid = try renderGrid(state: state, cols: 80, rows: 24)
         try assertSnapshot(grid: grid, name: "empty_state_quick_file")
     }

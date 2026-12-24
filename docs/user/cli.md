@@ -18,8 +18,9 @@ Passing a directory opens that directory as the project root. The directory
 must contain (or will be offered to contain) a `moonswift.toml`.
 
 Passing a `.lua` file enters **quick-file mode**: the TUI loads that single
-file without a project context. No `moonswift.toml` is read or required. Run
-and lint work normally; structured-file features are unavailable.
+file without a project context. No `moonswift.toml` is read, required or
+written. Run and lint work normally, and `<C-r>` reads the file again. Mocks,
+the structured-file picker and saved pane sizes need a project.
 
 Only one argument is accepted. Multiple arguments, unknown flags, or
 non-`.lua` file paths all result in exit code 64.

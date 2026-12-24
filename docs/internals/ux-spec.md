@@ -107,7 +107,7 @@ The `<Tab>` context-sensitivity is the **only** context-sensitive key in P1. The
 | `q` | Quit | Confirms cancels any run in progress [PRD §6.2] |
 | `?` | Open help overlay | Centered modal, max 60×20, `Clear` widget; documents Tab context-sensitivity [PRD §6.2, §6.7] |
 | `<C-p>` | Open project file in `$EDITOR` | Graceful transient if `$EDITOR` unset [PRD §6.2, F2] |
-| `<C-r>` | Reload project file | [PRD §6.2, F2] |
+| `<C-r>` | Reload project file; in quick-file mode, reload the file | [PRD §6.2, F2] |
 | `<Tab>` | Cycle panes / cycle bottom tabs | Context-sensitive as above [PRD §6.2] |
 | `<S-Tab>` | Reverse-cycle panes | [PRD §6.2] |
 | `<C-h>` | Jump to navigator | [PRD §6.2] |

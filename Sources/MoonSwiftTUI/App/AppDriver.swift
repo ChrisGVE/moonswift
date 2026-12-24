@@ -618,27 +618,21 @@ public final class AppDriver: @unchecked Sendable {
 
     /// Trigger a full project source-file load via the `SourceStore`.
     ///
-    /// Derives the project root and entry list from the current state. If the
-    /// project is not yet loaded (e.g. quickFile mode) the reducer will not emit
-    /// this effect, so no guard is needed here beyond the store availability check.
+    /// Derives the project root and entry list from the current state. Without a
+    /// project or a quick file there are no entries, and nothing is loaded.
     private func executeLoadSources() {
-        guard let store = sourceStore,
-            let projectDir = projectDirectoryURL(),
-            let projectFile = state.project.file
-        else { return }
-        store.loadAll(entries: projectFile.sources, projectRoot: projectDir)
+        guard let store = sourceStore, let projectDir = projectDirectoryURL() else { return }
+        store.loadAll(entries: state.sourceEntries, projectRoot: projectDir)
     }
 
     /// Reload a single source entry identified by `id` via the `SourceStore`.
     private func executeLoadSource(id: SourceID) {
         guard let store = sourceStore,
             let projectDir = projectDirectoryURL(),
-            let projectFile = state.project.file
+            // Find the matching entry and load it as a one-element batch.
+            let entry = state.sourceEntries.first(where: { $0.path == id.path })
         else { return }
-        // Find the matching entry and load it as a one-element batch.
-        if let entry = projectFile.sources.first(where: { $0.path == id.path }) {
-            store.loadAll(entries: [entry], projectRoot: projectDir)
-        }
+        store.loadAll(entries: [entry], projectRoot: projectDir)
     }
 
     /// Cancel in-flight source loads and start a fresh project load from `url`.

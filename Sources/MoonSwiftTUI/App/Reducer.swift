@@ -858,8 +858,8 @@ private func reduceAppStarted(_ s: AppState) -> (AppState, [Effect]) {
     if let file = s.project.file {
         s.mockStore = file.mocks
         applySplitRatios(&s, settings: file.settings)
-        beginSourceLoading(&s, entries: file.sources)
     }
+    beginSourceLoading(&s, entries: s.sourceEntries)
 
     var effects: [Effect] = [.loadSources, .prewarmLint]
     if case .loaded = s.project { effects.append(.spawnLuaLS) }
@@ -1132,8 +1132,9 @@ private func reduceGlobalKey(
         s.transient = TransientMessage(text: "No project file to open")
         return (s, [armTickIfNeeded(s)].compactMap { $0 })
 
-    // <C-r> — reload project file
+    // <C-r> — reload the project file, or the file of quick-file mode
     case (.char("r"), .ctrl):
+        if case .quickFile = s.launch { return reduceQuickFileReload(s) }
         return (s, [.reloadProject])
 
     // <Tab> — cycle focus (context-sensitive: bottom pane cycles its tabs)
