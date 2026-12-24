@@ -205,6 +205,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer in the file. It used to read `The operation couldn’t be completed`
   (#20). The same goes for errors from nvim, from saving `moonswift.toml` and
   from starting the Lua engine.
+- Lint findings say what is wrong, for example `accessing undefined variable 'x'
+  [113]`. They used to show only `luacheck 113` (#39).
 - The released program starts. Version 0.1.0 crashed at launch on every machine
   but the one that built it, because the archive lacked the folder with the lint
   sources. The archive has it now, and if it is missing only lint is unavailable

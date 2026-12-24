@@ -367,13 +367,20 @@ public final class LintService: LintServiceProtocol {
 
         // Pass globals at the outer options level so luacheck merges them
         // with the default Lua standard globals. Per-file options are empty.
+        //
+        // check_strings leaves the text of an issue out of the report; luacheck
+        // builds it on request with get_message.
         // // swift-format-ignore
         let script = """
             local luacheck = require("luacheck")
             local opts = {
                 globals = \(globalsLiteral),
             }
-            return luacheck.check_strings({\(codeLiteral)}, opts)
+            local report = luacheck.check_strings({\(codeLiteral)}, opts)
+            for _, issue in ipairs(report[1]) do
+                issue.msg = luacheck.get_message(issue)
+            end
+            return report
             """
 
         let report: LuaValue
@@ -442,7 +449,7 @@ public final class LintService: LintServiceProtocol {
     /// Map one luacheck issue dictionary to a `Diagnostic`.
     ///
     /// An issue has at minimum: `code` (string), `line` (number), `column`
-    /// (number), and `msg` (string from get_message — added by check_strings).
+    /// (number), and `msg` (string from get_message — added by `runLuacheck`).
     /// The line is fragment-relative (luacheck counts from 1 within the string
     /// passed to check_strings).
     private func diagnostic(
@@ -458,8 +465,8 @@ public final class LintService: LintServiceProtocol {
         let column: Int? =
             issue["column"].flatMap { if case .number(let n) = $0 { return Int(n) } else { return nil } }
 
-        // `msg` is populated by luacheck when check_strings formats the report.
-        // Fall back to the raw code string if msg is absent (defensive).
+        // `runLuacheck` adds `msg` to every issue. Fall back to the raw code
+        // string if it is absent (defensive).
         let message: String
         if let msgVal = issue["msg"], case .string(let m) = msgVal, !m.isEmpty {
             message = m

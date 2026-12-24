@@ -196,7 +196,8 @@ Run time: ~70 ms total (engine creation + shim registration + 4 × check_strings
   integer string keys `"1"`, `"2"`, …; aggregate counts at `"warnings"`,
   `"errors"`, `"fatals"`).
 - Each issue table: `code` (string, e.g. `"113"`), `line` (number), `column`
-  (number), `end_column` (number), `msg` (string from `get_message`).
+  (number), `end_column` (number). The text is not in the report:
+  `LintService` adds it as `msg`, from `luacheck.get_message(issue)`.
 
 LuaSwift converts Lua integer keys to their decimal string representation when
 a table has mixed keys. Pure integer-keyed contiguous tables become `.array`.

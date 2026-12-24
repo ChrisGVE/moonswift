@@ -128,8 +128,8 @@ to be a practical issue; scripts targeting 5.4 parse correctly.
 ✔ No syntax errors.
 
 ── Lint ──
-W 12:5  unused variable 'result' [W211]
-E 17:1  accessing undefined variable 'luaswift.iox.read_file' [W113]
+W 12:7 unused variable 'result' [211]
+W 17:1 accessing undefined variable 'prnt' [113]
 ```
 
 Press `<Enter>` on a diagnostic line in the Diagnostics tab to scroll the

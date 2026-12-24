@@ -189,6 +189,22 @@ struct LintServiceFullPassTests {
         #expect(hasGlobalWarning, "Expected a W1xx warning for undefined global in \(diagnostics)")
     }
 
+    @Test(
+        "A finding carries luacheck's message, not its code (issue #39)",
+        arguments: [
+            ("print(not_declared)", "113", "accessing undefined variable 'not_declared'"),
+            ("local result = 1", "211", "unused variable 'result'"),
+            ("local = 1", "011", "expected identifier near '='"),
+        ])
+    func findingCarriesMessage(code: String, luacheckCode: String, message: String) async throws {
+        let svc = try await prewarmedService()
+        let diagnostics = try await svc.lint(
+            makeFragment(code: code), knownGlobals: makeBaseGlobals())
+        let finding = try #require(diagnostics.first { $0.code == luacheckCode })
+        #expect(finding.message == message)
+        #expect(finding.severity == (luacheckCode.hasPrefix("0") ? .error : .warning))
+    }
+
     @Test("Luacheck reports line and column for undefined global")
     func undefinedGlobalHasLocation() async throws {
         let svc = try await prewarmedService()
