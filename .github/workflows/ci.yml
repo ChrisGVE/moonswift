@@ -262,6 +262,14 @@ jobs:
       - name: Build Swift package (swift build)
         run: swift build
 
+      # Build the release archive from this build and start the program in it
+      # the way a user does. Also fails when a new dependency has no license
+      # text (issues 36 and 37).
+      - name: Package the program and start it in a terminal
+        run: |
+          scripts/package-release.sh .build/debug/mswift .build/debug "$RUNNER_TEMP/mswift.zip"
+          scripts/smoke-test-archive.py "$RUNNER_TEMP/mswift.zip" mswift
+
       # Run each test target in its own step so failures are immediately
       # attributable to a specific binary. Targets run sequentially to avoid
       # resource contention on the hosted runner.

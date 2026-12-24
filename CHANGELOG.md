@@ -212,6 +212,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A lint pass that fails shows `Lint engine error` and the reason. It used to
   show `No diagnostics.`, as for a file without problems. Lint also works when
   the program is installed in a folder reached through a symlink.
+- The release archives hold our license and the notices of the third-party code
+  (#36).
 - `NvimRPCClient` EOF guard: `stdinOpen` flag prevents writes to a closed
   `FileHandle` after teardown (`NSFileHandleOperationException` is uncatchable
   in Swift).

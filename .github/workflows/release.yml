@@ -160,6 +160,11 @@ jobs:
       - name: Zip XCFramework and compute sha256
         id: checksum
         run: |
+          # The licenses go inside the framework folder: SwiftPM expects the
+          # framework to be the only entry at the top of the archive.
+          cp LICENSE CRatatuiFFI.xcframework/
+          scripts/generate-third-party-notices.py --scope shim \
+            --output CRatatuiFFI.xcframework/THIRD-PARTY-NOTICES.txt
           zip -r CRatatuiFFI.xcframework.zip CRatatuiFFI.xcframework
           CHECKSUM=$(swift package compute-checksum CRatatuiFFI.xcframework.zip)
           echo "checksum=${CHECKSUM}" >> "$GITHUB_OUTPUT"
@@ -245,8 +250,18 @@ jobs:
           echo "mswift_universal is self-contained (static shim)."
           otool -L mswift_universal
 
-      - name: Zip universal mswift binary
-        run: zip mswift_universal.zip mswift_universal
+      # The program, its resource bundle, our license and the third-party
+      # notices. The bundle holds only Lua sources, so either build has the
+      # right one.
+      - name: Package the universal mswift binary
+        run: |
+          scripts/package-release.sh mswift_universal \
+            .build/x86_64-apple-macosx/release mswift_universal.zip
+
+      # Last gate before anything is committed, tagged or published: v0.1.0
+      # crashed at launch on every machine but this one (issue 37).
+      - name: Start the packaged program in a terminal
+        run: scripts/smoke-test-archive.py mswift_universal.zip mswift_universal
 
       # ── Phase 5 (two-phase protocol): Bot commit updating Package.swift ──
       # The predictable artifact URL (known before the release exists) and
@@ -331,7 +346,9 @@ jobs:
           | File | Description |
           |------|-------------|
           | \`CRatatuiFFI.xcframework.zip\` | Universal XCFramework (arm64 + x86_64 static lib + cbindgen header) |
-          | \`mswift_universal.zip\` | Universal \`mswift\` binary (notarization-ready) |
+          | \`mswift_universal.zip\` | Universal \`mswift\` binary (notarization-ready) with its resource bundle; keep both in the same folder |
+
+          Both archives hold our license and the third-party notices.
 
           ### sha256 (CRatatuiFFI.xcframework.zip)
           \`\`\`

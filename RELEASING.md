@@ -44,10 +44,29 @@ A single `workflow_dispatch` run performs every step in the correct order:
 
 | Artifact | Description |
 |----------|-------------|
-| `CRatatuiFFI.xcframework.zip` | Universal XCFramework wrapping the Rust FFI static lib + regenerated cbindgen header.  Referenced by `Package.swift`'s `binaryTarget`. |
-| `mswift_universal.zip` | Universal `mswift` CLI binary (arm64 + x86_64), shim statically linked and `otool`-verified self-contained (notarization-ready, runs via Homebrew). |
+| `CRatatuiFFI.xcframework.zip` | Universal XCFramework wrapping the Rust FFI static lib + regenerated cbindgen header.  Referenced by `Package.swift`'s `binaryTarget`.  `LICENSE` and `THIRD-PARTY-NOTICES.txt` are inside the framework folder. |
+| `mswift_universal.zip` | Universal `mswift` CLI binary (arm64 + x86_64), shim statically linked and `otool`-verified free of the shim dylib (notarization-ready, runs via Homebrew).  Beside it: `MoonSwift_MoonSwiftCore.bundle` (the lint sources), `LICENSE` and `THIRD-PARTY-NOTICES.txt`. |
 | Provenance attestations | SLSA-style attestations for both zips, signed by GitHub's OIDC infrastructure.  Verified with `gh attestation verify`. |
 | Homebrew formula PR | A formula-bump PR opened in `ChrisGVE/homebrew-tap` (`Formula/moonswift.rb`); merge it to publish `brew install ChrisGVE/tap/moonswift`. |
+
+### Contents of the program archive
+
+`scripts/package-release.sh` builds `mswift_universal.zip`, and
+`scripts/smoke-test-archive.py` unpacks it, starts the program through a
+symlink in a terminal and lints a file, with the build folder hidden.  CI runs
+both on every pull request, and the release runs them before it commits or
+publishes anything.
+
+The program and `MoonSwift_MoonSwiftCore.bundle` must be installed in the same
+folder.  A symlink to the program can be anywhere.  Without the bundle the
+program works, but lint reports `Lint engine error`.
+
+`scripts/generate-third-party-notices.py` collects the license texts from the
+Rust crates, the Swift packages and the vendored folders.  It fails when a
+component has none; add the text from the upstream repository as
+`scripts/third-party-licenses/<name>.txt`.  Code that is nested inside a
+dependency and not covered by its license file is listed in the script's
+`NESTED` table; look for such code when you add a dependency.
 
 ---
 
@@ -136,6 +155,8 @@ Steps:
      linked (the dylib is removed first; an `otool -L` gate fails the release
      if any `libratatui_ffi` load command survives), so the artifact runs on
      any machine and via Homebrew.
+   - Package the program with its resource bundle and the license texts, and
+     start the packaged program in a terminal.
    - Update `Package.swift`, commit, tag, push.
    - Create the GitHub release and upload artifacts.
    - Generate provenance attestations.
@@ -223,7 +244,7 @@ To notarize after a release:
 # Download the binary from the release:
 gh release download vX.Y.Z --repo ChrisGVE/moonswift \
   --pattern mswift_universal.zip
-unzip mswift_universal.zip
+unzip mswift_universal.zip   # the binary, its bundle and the license texts
 
 # Sign with your Developer ID (requires a signing certificate):
 codesign --sign "Developer ID Application: <Name> (<TeamID>)" \
