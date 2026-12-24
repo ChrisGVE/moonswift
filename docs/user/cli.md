@@ -20,7 +20,8 @@ must contain (or will be offered to contain) a `moonswift.toml`.
 Passing a `.lua` file enters **quick-file mode**: the TUI loads that single
 file without a project context. No `moonswift.toml` is read, required or
 written. Run and lint work normally, and `<C-r>` reads the file again. Mocks,
-the structured-file picker and saved pane sizes need a project.
+the structured-file picker, saved pane sizes and the findings of
+lua-language-server need a project.
 
 Only one argument is accepted. Multiple arguments, unknown flags, or
 non-`.lua` file paths all result in exit code 64.
