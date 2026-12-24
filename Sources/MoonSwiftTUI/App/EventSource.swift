@@ -7,6 +7,7 @@
 // Upstream: RatatuiKit (Event — the terminal event type)
 // Downstream: EventPump (uses EventSource to decouple itself from FFI calls)
 
+import Foundation
 import RatatuiKit
 
 // MARK: - EventSource
@@ -35,9 +36,10 @@ public protocol EventSource: Sendable {
 /// An `EventSource` backed by a fixed sequence of events, for use in tests.
 ///
 /// Events are returned one-by-one in the order they were supplied. After the
-/// sequence is exhausted, `next(timeout:)` returns `nil` (simulating a
-/// timeout) on each subsequent call. This lets tests drive the pump for
-/// a known number of steps then let it idle.
+/// sequence is exhausted, `next(timeout:)` waits for the timeout and returns
+/// `nil` on each subsequent call. This lets tests drive the pump for
+/// a known number of steps then let it idle. Without the wait, the pump of every
+/// running test would keep a processor core busy.
 ///
 /// Thread safety: `ScriptedEventSource` is `@unchecked Sendable` because its
 /// mutable index is accessed only from the single pump thread — the same
@@ -54,7 +56,10 @@ public final class ScriptedEventSource: EventSource, @unchecked Sendable {
 
     /// Returns the next scripted event, or `nil` when the sequence is exhausted.
     public func next(timeout: Duration) throws -> Event? {
-        guard index < events.count else { return nil }
+        guard index < events.count else {
+            Thread.sleep(forTimeInterval: timeout / .seconds(1))
+            return nil
+        }
         let event = events[index]
         index += 1
         return event

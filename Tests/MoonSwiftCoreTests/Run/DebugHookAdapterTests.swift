@@ -329,9 +329,10 @@ struct DebugHookAdapterCommandTests {
 
         let snap = try #require(await stream.next(), "timed out waiting for pause")
 
-        // Deliver from a background DispatchQueue thread.
+        // Deliver from a DispatchQueue thread. Not with the .background quality
+        // of service: on a loaded machine such a block may never run.
         let delivered = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .background).async {
+        DispatchQueue.global().async {
             engine.sendDebugCommand(snap.sessionID, .continueRun)
             delivered.signal()
         }
