@@ -398,8 +398,9 @@ struct DiffViewContentTests {
         #expect(next.transient?.text.contains("gone") == true)
     }
 
-    @Test("overwrite saves a text that was accepted with its syntax error")
-    func overwriteKeepsForceAccepted() async throws {
+    @Test(
+        "overwrite saves a text that was accepted with its syntax error, and an empty one", arguments: ["BROKEN", ""])
+    func overwriteKeepsForceAccepted(edited: String) async throws {
         let dir = try WriteBackFixtures.tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let fileURL = dir.appendingPathComponent("c.json")
@@ -420,7 +421,7 @@ struct DiffViewContentTests {
             }))
         driver.executeWriteBack(
             fragment: LuaSourceFragment(code: "return 1", provenance: provenance),
-            editedText: "BROKEN", force: true)
+            editedText: edited, force: true)
         let event = await waitForEvent(in: channel) {
             switch $0 {
             case .writeBackSucceeded, .writeBackFailed, .writeBackBlocked: return true
@@ -431,6 +432,6 @@ struct DiffViewContentTests {
             Issue.record("expected writeBackSucceeded, got \(String(describing: event))")
             return
         }
-        #expect(try String(contentsOf: fileURL, encoding: .utf8) == #"{"s": "BROKEN"}"#)
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == #"{"s": "\#(edited)"}"#)
     }
 }

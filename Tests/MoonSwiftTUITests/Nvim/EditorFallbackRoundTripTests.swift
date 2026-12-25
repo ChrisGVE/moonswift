@@ -345,7 +345,8 @@ struct EditorFallbackRoundTripTests {
         #expect(first.shown.count == 1)
         #expect(first.file == "BROKEN\n")
         let second = try await roundTrip(json: false, edits: [{ _ in "BROKEN\n" }] + Array(repeating: { $0 }, count: 5))
-        #expect(second.shown.count == 2)
+        // The saved text comes back once; closing that again gives up.
+        #expect(second.shown.count == 3)
         #expect(second.file == "BROKEN\n")
     }
 
@@ -381,14 +382,44 @@ struct EditorFallbackRoundTripTests {
                 source: .syntaxPrePass))
         #expect(block.split(separator: "\n").count == 2)
         #expect(block.hasPrefix("-- SYNTAX ERROR: '}' expected near '[[usage: end bye]]' (line 9)\n"))
-        let source = "f()\nend\nbye]]\n"
-        #expect(AppDriver.removing(block: block, from: block + source) == source)
-        #expect(AppDriver.removing(block: block, from: source) == nil)
+    }
+
+    /// `removingBlock` on text, with `opened` as the text under the block.
+    private func cut(_ saved: String, opened: String) -> String? {
+        AppDriver.removingBlock(from: Data(saved.utf8), opened: Data(opened.utf8))
+            .map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @Test("the comment block is found in any state, and nothing else is cut")
+    func removingBlock() throws {
+        let block = AppDriver.syntaxErrorCommentBlock(
+            Diagnostic(severity: .error, line: 9, message: "bad", source: .syntaxPrePass))
+        let lines = block.split(separator: "\n").map(String.init)
+        let source = "f()\nend\n"
+        #expect(cut(block + source, opened: source) == source)
+        #expect(cut(source, opened: source) == nil)
         let crlf = (block + source).split(separator: "\n").map { $0 + "\r\n" }.joined()
-        #expect(AppDriver.removing(block: block, from: crlf) == "f()\r\nend\r\nbye]]\r\n")
-        let half = block.split(separator: "\n")[1] + "\n" + source
-        #expect(AppDriver.removing(block: block, from: half) == source)
-        // Only the injected pair goes; the same words further down stay.
-        #expect(AppDriver.removing(block: block, from: block + source + block) == source + block)
+        #expect(cut(crlf, opened: source) == "f()\r\nend\r\n")
+        // One line left, a line between them, text typed into them.
+        #expect(cut(lines[1] + "\n" + source, opened: source) == source)
+        #expect(cut(lines[0] + "\n\n" + lines[1] + "\n" + source, opened: source) == "\n" + source)
+        #expect(cut(lines[0] + " why?\n" + lines[1] + "\n" + source, opened: source) == source)
+        #expect(cut("local a = 1" + block + source, opened: source) == "local a = 1\n" + source)
+        #expect(cut("local a = 1" + crlf, opened: source) == "local a = 1\r\nf()\r\nend\r\n")
+        // The same words in the source stay, with the block and without it.
+        let own = source + block
+        #expect(cut(block + own, opened: own) == own)
+        #expect(cut(own, opened: own) == nil)
+    }
+
+    @Test(
+        "only the line end that the editor added is dropped",
+        arguments: [
+            ("a\r\nb\r\n", "a\r\nb", "a\r\nb"), ("a\n", "a", "a"), ("a\n", "a\n", "a\n"),
+            ("a\r\n", "a\r\n", "a\r\n"), ("a", "a", "a"), ("a\n\n", "a", "a\n"), ("a\r\n", "a\r", "a\r"),
+        ])
+    func addedNewline(saved: String, loaded: String, expected: String) {
+        let result = AppDriver.droppingAddedNewline(from: saved, loaded: loaded)
+        #expect(Array(result.utf8) == Array(expected.utf8))
     }
 }

@@ -142,7 +142,8 @@ extension AppDriver {
         let fragmentID = sourceID(for: fragment, projectRoot: projectRoot)
         Task { [channel] in
             let resolvedText: String
-            if editedText.isEmpty {
+            // `force` always carries the text: an emptied field is then a real edit.
+            if editedText.isEmpty, !force {
                 guard let session else {
                     channel.post(
                         .writeBackFailed(

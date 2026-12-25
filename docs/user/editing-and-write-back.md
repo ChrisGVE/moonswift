@@ -92,7 +92,8 @@ Choose an action:
 | `d` | Open a side-by-side diff showing the on-disk version alongside your edit. You can then decide. |
 | `c` | Cancel. Return to the nvim buffer unchanged; the on-disk file is untouched. |
 
-With `$EDITOR`, the prompt appears for structured-file fields only. A whole
+With `$EDITOR`, the prompt appears for structured-file fields only, and `c` drops
+the edit, because the editor is already closed. A whole
 `.lua` file is saved by your editor itself, so MoonSwift just reloads it.
 
 ---
@@ -113,7 +114,8 @@ the comment block is absent. MoonSwift removes the block itself when it saves, s
 you can leave it in place while you fix the error. For a whole `.lua` file the
 block stands in the file itself while the editor is open.
 
-If you close the editor without saving, the edit is cancelled and MoonSwift shows
+If you close the editor twice in a row without saving (once, if you had not saved
+anything yet), the edit is cancelled and MoonSwift shows
 *Edit cancelled: the syntax error is still there.* A whole `.lua` file then keeps
 what you saved last; an edit of a field is dropped. An editor that returns at once
 (`code` without `-w`) ends the same way, so use its waiting option.
