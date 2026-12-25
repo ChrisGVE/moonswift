@@ -20,7 +20,7 @@
 // Grammar node-type contracts (see grammar.js / corpus for each format):
 //   JSON:  document → object | array
 //          object   → pair+ (pair: key: string, value: _value)
-//          string   → string_content child (content without quotes)
+//          string   → the whole node, quotes stripped (escapes split its children)
 //   YAML:  stream → document → block_node → block_mapping → block_mapping_pair
 //          (fields: key: flow_node, value: block_node | flow_node)
 //          plain string: string_scalar (plain text = the value directly)
@@ -234,7 +234,7 @@ public enum SpanLocator {
     /// Walk a JSON syntax tree following `path[idx...]`.
     ///
     /// Grammar: document → object | array; object → pair+ (key:string, value:_value);
-    /// string → string_content child (the text between the double-quote delimiters).
+    /// string → (string_content | escape_sequence)*, split at every escape.
     private static func walkJSON(
         node: Node,
         path: [ResolvedStep],
@@ -246,9 +246,10 @@ public enum SpanLocator {
         let current = unwrapJSON(node)
 
         if idx >= path.count {
-            // Terminal: return string_content child for strings (no quotes in range),
-            // or the node itself for other value types.
-            return jsonStringContent(current) ?? current
+            // Terminal: the whole node. For a string, `stripDelimiters` removes the
+            // quotes. A `string_content` child is not enough: the grammar ends it
+            // at the first escape, so it covers only a part of the value (#46).
+            return current
         }
 
         switch path[idx] {
@@ -280,17 +281,6 @@ public enum SpanLocator {
             current = child
         }
         return current
-    }
-
-    /// For a JSON `string` node, return its `string_content` named child (if any).
-    /// An empty JSON string `""` has no `string_content` child.
-    private static func jsonStringContent(_ node: Node) -> Node? {
-        guard node.nodeType == "string" else { return nil }
-        for i in 0..<node.childCount {
-            guard let child = node.child(at: i), child.isNamed else { continue }
-            if child.nodeType == "string_content" { return child }
-        }
-        return nil
     }
 
     /// Find the JSON `pair` child of `objectNode` whose key text equals `key`.
@@ -703,19 +693,15 @@ public enum SpanLocator {
     /// delimiters for string-typed nodes.
     ///
     /// Nodes whose full byte span includes surrounding quotes are:
-    /// - JSON `string` (when returned directly, before string_content optimisation)
+    /// - JSON `string`
     /// - TOML `string`
     /// - YAML `double_quote_scalar` / `single_quote_scalar`
-    ///
-    /// Note: for JSON the walk already returns the `string_content` child, so
-    /// the full `string` node is normally not the terminal. This function is a
-    /// safety net for any case that slips through.
     private static func stripDelimiters(
         utf8Range: Range<Int>,
         nodeType: String
     ) -> Range<Int> {
         let quoted: Set<String> = [
-            "string",  // JSON (safety net) + TOML
+            "string",  // JSON + TOML
             "double_quote_scalar",  // YAML double-quoted
             "single_quote_scalar",  // YAML single-quoted
         ]

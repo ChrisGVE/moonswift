@@ -97,6 +97,40 @@ struct JSONWriteBackTests {
     }
 }
 
+// MARK: - Values with escapes
+
+@Suite("WriteBackCoordinator — values with escapes")
+struct EscapedValueWriteBackTests {
+
+    @Test(
+        "a field with escaped quotes and newlines is saved with exactly the edited text",
+        arguments: [
+            ("json", #"{"k": 1, "s": "print(\"one\")\nreturn 1", "z": 2}"#),
+            ("yaml", #"s: "print(\"one\")\nreturn 1""# + "\nz: 2\n"),
+            ("toml", #"s = "print(\"one\")\nreturn 1""# + "\nz = 2\n"),
+        ])
+    func escapedValue(ext: String, content: String) async throws {
+        let dir = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("c.\(ext)")
+        try content.write(to: fileURL, atomically: true, encoding: .utf8)
+        let format = try #require(StructuredFileFormat.from(extension: ext))
+        let provenance = try WriteBackFixtures.structuredProvenance(
+            fileURL: fileURL, jsonpath: "$.s", format: format)
+        let edited = "print(\"two\")\nlocal p = 'a\\\\b'\nreturn 2"
+
+        let result = await WriteBackCoordinator.write(
+            fragment: LuaSourceFragment(code: "print(\"one\")\nreturn 1", provenance: provenance),
+            editedText: edited, projectRoot: dir, lintService: MockLintService(), force: false)
+
+        #expect(result.outcome == .success)
+        let tree = try WriteBackCoordinator.decodeTree(
+            String(contentsOf: fileURL, encoding: .utf8), format: format, document: 0)
+        let saved = try JSONPathExpression(parsing: "$.s").evaluate(on: tree).first?.value
+        #expect(saved == .string(edited))
+    }
+}
+
 // MARK: - TOML happy path
 
 @Suite("WriteBackCoordinator — TOML splice")

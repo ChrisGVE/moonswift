@@ -216,8 +216,8 @@ extension AppDriver {
 
     /// Build the `DiffViewState` off the UI thread (ARCHITECTURE.md §10.4.10).
     ///
-    /// Re-reads the on-disk file, re-locates the span via `SpanLocator`, and
-    /// constructs left/right line arrays. Posts `.diffViewReady` on success or
+    /// Re-reads the on-disk file, evaluates the field's JSONPath on it, and
+    /// constructs left/right line arrays from the decoded value. Posts `.diffViewReady` on success or
     /// `.writeBackFailed(.ioFailure)` on any error.
     func executeBuildDiffView(
         fileURL: URL,
@@ -250,14 +250,15 @@ extension AppDriver {
                                 .ioFailure("JSONPath matched nothing in current file")))
                         return
                     }
-                    let loc = try SpanLocator.locateSpan(
-                        in: currentData,
-                        format: fmt,
-                        path: first.path.steps,
-                        document: fragment.provenance.document
-                    )
-                    let spanData = currentData[loc.byteRange]
-                    leftText = String(data: spanData, encoding: .utf8) ?? ""
+                    // The decoded value, as the right side is: the bytes in the
+                    // file carry escapes or indentation the edit does not have.
+                    guard case .string(let value) = first.value else {
+                        channel.post(
+                            .writeBackFailed(
+                                .ioFailure("the field is no longer a string")))
+                        return
+                    }
+                    leftText = value
                 } else {
                     leftText = String(data: currentData, encoding: .utf8) ?? ""
                 }

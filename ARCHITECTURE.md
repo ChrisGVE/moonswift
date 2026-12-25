@@ -1874,7 +1874,7 @@ case spawnEditorFallback(LuaSourceFragment)
 // Resize the running nvim UI (debounced ~50ms; fire-and-forget nvim_ui_try_resize).
 case nvimResize(TerminalSize)
 
-// Build a DiffViewState off the UI thread (re-reads file, re-locates span).
+// Build a DiffViewState off the UI thread (re-reads file, evaluates the JSONPath).
 // Posts AppEvent.diffViewReady(DiffViewState) on completion.
 case buildDiffView(fileURL: URL, expectedHash: SHA256Digest, editedText: String,
                    fragment: LuaSourceFragment)
@@ -2245,7 +2245,7 @@ struct ConflictModalState: Sendable, Equatable {
 
 At `[o]` and `[d]` the handler re-reads the file fresh from `fileURL` and re-locates the span, so `AppState` never carries up to 50 MiB of file data.
 
-Left side of the diff is re-extracted from freshly-read `currentData` via `SpanLocator`. Renderer draws two columns in the code-pane area, clipping to width; changed/added/removed lines use the `error` theme token, identical lines use `identifier`. `[c]ancel` returns to the conflict modal with state preserved.
+Left side of the diff is the decoded field value, re-extracted from freshly-read `currentData` by its JSONPath. Renderer draws two columns in the code-pane area, clipping to width; changed/added/removed lines use the `error` theme token, identical lines use `identifier`. `[c]ancel` returns to the conflict modal with state preserved.
 
 ### 10.5 Technology Decisions
 

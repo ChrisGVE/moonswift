@@ -339,3 +339,41 @@ struct WriteBackSyntaxPrePassTests {
 
 // writeBackBlocked and nvimWriteRequested reducer tests live in
 // NvimWriteBackOutcomeTests.swift.
+
+// MARK: - Diff content
+
+@Suite("DiffView — content built from the file on disk")
+struct DiffViewContentTests {
+
+    @Test("the left side shows the whole decoded field value")
+    func leftSideIsDecodedValue() async throws {
+        let dir = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("c.json")
+        try #"{"s": "print(\"one\")\nreturn 1"}"#.write(to: fileURL, atomically: true, encoding: .utf8)
+        let provenance = try WriteBackFixtures.structuredProvenance(
+            fileURL: fileURL, jsonpath: "$.s", format: .json)
+
+        let channel = EventChannel()
+        let driver = AppDriver(
+            channel: channel,
+            pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel),
+            suspender: RecordingTerminalSuspender(),
+            seed: AppState(), lintService: MockLintService())
+        driver.executeBuildDiffView(
+            fileURL: fileURL, expectedHash: provenance.contentHash, editedText: "return 2",
+            fragment: LuaSourceFragment(code: "return 2", provenance: provenance))
+
+        let event = await waitForEvent(in: channel) {
+            if case .diffViewReady = $0 { return true }
+            return false
+        }
+        guard case .diffViewReady(let diff) = event else {
+            Issue.record("expected diffViewReady")
+            return
+        }
+        #expect(diff.leftLines == ["print(\"one\")", "return 1"])
+        #expect(diff.rightLines == ["return 2"])
+    }
+}
