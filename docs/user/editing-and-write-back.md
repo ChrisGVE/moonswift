@@ -112,7 +112,8 @@ The line number is the one your editor shows, with the two lines of the comment
 counted. Fix the error and save, or delete the two-line comment block entirely
 and save to force-accept the text as-is. The loop repeats until the syntax is clean or
 the comment block is absent. MoonSwift removes the block itself when it saves, so
-you can leave it in place while you fix the error. For a whole `.lua` file the
+you can leave it in place while you fix the error. Do not write notes into it: text
+behind a comment line counts as part of your code. For a whole `.lua` file the
 block stands in the file itself while the editor is open.
 
 If you close the editor twice in a row without saving (once, if you had not saved

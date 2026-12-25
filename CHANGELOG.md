@@ -172,9 +172,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the program hung (#45). Deleting the syntax error comment accepts the text, the
   comment never ends in the saved source, and closing the editor twice without
   saving cancels the edit (#47). The line number in the comment is the one the
-  editor shows (#48). Code joined onto the comment is kept, and an older comment
-  in the source no longer makes the error count as accepted (#50). A field no
-  longer gains the final newline of the editor.
+  editor shows (#48). Code joined onto an unaltered comment line is kept, and an
+  older comment in the source no longer makes the error count as accepted (#50).
+  A field no longer gains the final newline of the editor.
 - The last message of the optional lua-language-server is no longer lost when the
   server exits right after it (#49).
 - A conflict diff that cannot be built returns to the conflict dialog. It used to

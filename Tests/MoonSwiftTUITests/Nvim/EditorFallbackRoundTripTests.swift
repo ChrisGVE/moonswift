@@ -467,6 +467,8 @@ struct EditorFallbackRoundTripTests {
         // Text behind a complete line may be code that was joined onto it.
         #expect(cut(lines[0] + "\n" + lines[1] + source, block: block, opened: source) == source)
         #expect(cut(lines[0] + source, block: block, opened: source) == source)
+        let noted = lines[0] + " why?\n" + lines[1] + "\n" + source
+        #expect(cut(noted, block: block, opened: source) == " why?\n" + source)
         #expect(cut(lines[0] + " " + lines[1] + " " + source, block: block, opened: source) == " " + source)
         #expect(cut(lines[0] + " \n" + lines[1] + "\t\n" + source, block: block, opened: source) == source)
     }
