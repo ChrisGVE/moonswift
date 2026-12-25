@@ -740,12 +740,13 @@ P2 audit, #16.)
    -- Fix the error above, then save to continue. Delete this block to force-accept.
    ```
    (kubectl pattern) [PRD F8a]
-8. On success: write-back is performed (span-splice for fragments; overwrite for whole files). [PRD F8a]
-9. Conflict guard: if the file hash changed since load, prompt:
+8. On success: a structured-file fragment is written back by span-splice. A whole `.lua` file was already saved by the editor, so MoonSwift only reloads it. [PRD F8a]
+9. Conflict guard, for structured-file fragments: if the file hash changed since load, prompt:
    ```
    File changed externally. [r]eload / [o]verwrite / [d]iff / [c]ancel
    ```
-   [PRD F8a]
+   [PRD F8a] A whole `.lua` file gets no prompt: the user's own save changes the hash, and the reload shows what is on disk without overwriting anything.
+10. No editor could be opened (`$EDITOR` unset or invalid): the transient of §6.4 says why, the round trip ends, and no file is changed.
 
 ### 7.4 P4b — Embedded Neovim (ext_linegrid) pane
 

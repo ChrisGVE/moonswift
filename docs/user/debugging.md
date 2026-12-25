@@ -34,7 +34,8 @@ breakpoints.
 | Lua version does not support debug hooks | Transient: `Debugging unavailable for this Lua version.` |
 
 When all preconditions are satisfied the debug run starts immediately and the
-bottom pane switches to the **Debug** tab.
+bottom pane switches to the **Debug** tab. The **Output** tab is cleared, as for
+a plain run.
 
 ## The Debug tab
 

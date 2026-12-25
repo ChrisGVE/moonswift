@@ -70,7 +70,7 @@ aborted with a diagnostic:
 | **JSON** | JSON string with full escape handling (`\n`, `\"`, `\\`, control chars as `\uXXXX`); always single-line |
 | **YAML** | Original block scalar style preserved; single-line replacements keep the original quoting style; multi-line replacements use `|-` (literal block, no trailing newline) |
 | **TOML** | Multi-line text uses `"""` basic strings (escaping `"""`); single-line uses basic strings with escapes; literal strings (`'`) are upgraded when escapes are needed |
-| **.lua files** | Full file overwrite — no span-splice required |
+| **.lua files** | Full file overwrite — no span-splice required (with `$EDITOR`, your editor writes the file) |
 
 ---
 
@@ -91,6 +91,9 @@ Choose an action:
 | `o` | Overwrite. Re-read the current file, re-locate the span, and write your edited text into the up-to-date bytes. |
 | `d` | Open a side-by-side diff showing the on-disk version alongside your edit. You can then decide. |
 | `c` | Cancel. Return to the nvim buffer unchanged; the on-disk file is untouched. |
+
+With `$EDITOR`, the prompt appears for structured-file fields only. A whole
+`.lua` file is saved by your editor itself, so MoonSwift just reloads it.
 
 ---
 

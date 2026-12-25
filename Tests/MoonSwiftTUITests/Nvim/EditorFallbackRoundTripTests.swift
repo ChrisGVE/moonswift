@@ -32,12 +32,13 @@ private final class FakeEditorRunner: @unchecked Sendable {
     private var writes: [String]
     init(writes: [String]) { self.writes = writes }
 
-    func run(_ url: URL) {
+    func run(_ url: URL) -> Bool {
         observedContents.append((try? String(contentsOf: url, encoding: .utf8)) ?? "")
         if !writes.isEmpty {
             let next = writes.removeFirst()
             try? next.write(to: url, atomically: true, encoding: .utf8)
         }
+        return true
     }
 }
 
@@ -148,17 +149,13 @@ struct EditorFallbackRoundTripTests {
         let fileURL = root.appendingPathComponent("script.lua")
         try "return 1\n".write(to: fileURL, atomically: true, encoding: .utf8)
         let fixed = "return 42\n"
-        // Whole-.lua fragment. This test deliberately drives the *no-conflict*
-        // success path: `contentHash` is seeded to the post-edit bytes the fake
-        // writes, so the coordinator (force:false) reads matching bytes and the
-        // conflict guard passes — isolating the loop→coordinator→success seam.
-        // The conflict path (hash mismatch → .conflictDetected) is covered by
-        // WriteBackIntegrationTests/WriteBackCoordinatorTests, not here. The file
-        // lives inside the project root so validateReadable accepts it.
+        // Whole-.lua fragment, loaded before the edit: the hash is the one of the
+        // original bytes, as in the app. The editor's own save changes it, and
+        // that must not be reported as an external change (#44).
         let provenance = FragmentProvenance(
             file: fileURL, jsonpath: nil, document: 0,
             byteRange: 0..<8, lineOffset: 0,
-            contentHash: SHA256.hash(data: Data(fixed.utf8)))
+            contentHash: SHA256.hash(data: Data("return 1\n".utf8)))
         let fragment = LuaSourceFragment(code: "return 1\n", provenance: provenance)
 
         let fake = FakeEditorRunner(writes: [fixed])
@@ -174,13 +171,95 @@ struct EditorFallbackRoundTripTests {
 
         driver.spawnEditorFallbackAndWait(fragment: fragment, runEditor: { fake.run($0) })
 
-        // The clean edit exits the loop and dispatches WriteBackCoordinator.write,
-        // which posts writeBackSucceeded — the seam between the reopen loop and the
-        // coordinator that the loop-only test cannot reach.
+        // The first write-back event decides: a conflict here is the defect.
         let event = await waitForEvent(in: channel) {
-            if case .writeBackSucceeded = $0 { return true }
-            return false
+            switch $0 {
+            case .writeBackSucceeded, .conflictDetected, .writeBackFailed: return true
+            default: return false
+            }
         }
-        #expect(event != nil, "expected writeBackSucceeded from the fallback write-back")
+        guard case .writeBackSucceeded = event else {
+            Issue.record("expected writeBackSucceeded, got \(String(describing: event))")
+            return
+        }
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == fixed)
+    }
+
+    @Test("a structured field still reports a change made while the editor was open")
+    func structuredFieldKeepsConflictCheck() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fallback-conflict-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let fileURL = root.appendingPathComponent("c.json")
+        let loaded = #"{"s": "return 1"}"#
+        let external = #"{"s": "return 3"}"#
+        try loaded.write(to: fileURL, atomically: true, encoding: .utf8)
+        let provenance = FragmentProvenance(
+            file: fileURL, jsonpath: "$.s", document: 0,
+            byteRange: 6..<16, lineOffset: 0,
+            contentHash: SHA256.hash(data: Data(loaded.utf8)))
+        let fragment = LuaSourceFragment(code: "return 1", provenance: provenance)
+
+        let channel = EventChannel()
+        let driver = AppDriver(
+            channel: channel,
+            pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel),
+            suspender: RecordingTerminalSuspender(),
+            seed: projectState(root: root), lintService: MockLintService(prePass: { _ in nil }))
+
+        driver.spawnEditorFallbackAndWait(
+            fragment: fragment,
+            runEditor: { url in
+                try? "return 2".write(to: url, atomically: true, encoding: .utf8)
+                try? external.write(to: fileURL, atomically: true, encoding: .utf8)
+                return true
+            })
+
+        let event = await waitForEvent(in: channel) {
+            switch $0 {
+            case .writeBackSucceeded, .conflictDetected, .writeBackFailed: return true
+            default: return false
+            }
+        }
+        guard case .conflictDetected = event else {
+            Issue.record("expected conflictDetected, got \(String(describing: event))")
+            return
+        }
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == external)
+    }
+
+    @Test("a file with a syntax error stays untouched when no editor can be opened")
+    func noEditorLeavesFileUntouched() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fallback-noeditor-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let fileURL = root.appendingPathComponent("script.lua")
+        let source = "this is BROKEN lua (((\n"
+        try source.write(to: fileURL, atomically: true, encoding: .utf8)
+        let provenance = FragmentProvenance(
+            file: fileURL, jsonpath: nil, document: 0,
+            byteRange: 0..<source.utf8.count, lineOffset: 0,
+            contentHash: SHA256.hash(data: Data(source.utf8)))
+        let fragment = LuaSourceFragment(code: source, provenance: provenance)
+        let lint = MockLintService(prePass: { _ in
+            Diagnostic(severity: .error, line: 1, message: "syntax error", source: .syntaxPrePass)
+        })
+
+        var opens = 0
+        let driver = makeDriver(seed: projectState(root: root), lint: lint)
+        driver.spawnEditorFallbackAndWait(
+            fragment: fragment,
+            runEditor: { _ in
+                opens += 1
+                return false
+            })
+
+        #expect(opens == 1)
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == source)
     }
 }

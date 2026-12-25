@@ -1836,13 +1836,19 @@ sequenceDiagram
     Note over AD: cap editedText at structuredFileSizeLimit before pre-pass
     AD->>AD: syntaxPrePass loop — LintService.syntaxPrePass(LuaSourceFragment(code:, provenance:))
     Note over AD: inject comment block on error, re-open $EDITOR (ux-spec §7.3)
-    AD->>WB: await WriteBackCoordinator.write(fragment:, editedText:, projectRoot:, lintService:, force: false)
-    WB->>CH: AppEvent.writeBackSucceeded / writeBackFailed
+    alt structured-file fragment
+        AD->>WB: await WriteBackCoordinator.write(fragment:, editedText:, projectRoot:, lintService:, force: false)
+        WB->>CH: AppEvent.writeBackSucceeded / writeBackFailed / conflictDetected
+    else whole .lua file (already saved by the editor)
+        AD->>CH: AppEvent.writeBackSucceeded (reload only)
+    end
 ```
 
-The `$EDITOR` fallback uses `AppDriver`'s existing private `spawnEditorAndWait`, which already holds the correct `pump`/`suspender` references and implements the CR-011 absolute-path + executable guard. There is no separate `EditorBridge` instance for the fallback path; `WriteBackCoordinator.write` is called directly after the synchronous editor session.
+When no editor could be opened, `spawnEditorAndWait` returns `false` and the sequence ends before the file is read: a second pass over an unedited file would only add another comment block.
 
-**Test seam.** `spawnEditorFallbackAndWait` accepts a `runEditor: ((URL) -> Void)?` parameter (default `nil` → the real `spawnEditorAndWait`). When non-nil it replaces the per-iteration editor-open step, so tests can drive the reopen loop — introduce a syntax error, observe the injected comment block, fix, write — without a real `$EDITOR` or TTY (`EditorFallbackRoundTripTests`). It is test-only and UI-thread-only; production callers pass nothing. This mirrors the `EditorBridge` `SessionOverride?` seam.
+The `$EDITOR` fallback uses `AppDriver`'s existing private `spawnEditorAndWait`, which already holds the correct `pump`/`suspender` references and implements the CR-011 absolute-path + executable guard. There is no separate `EditorBridge` instance for the fallback path; `WriteBackCoordinator.write` is called directly after the synchronous editor session, for structured-file fragments only. A whole `.lua` file is edited in place, so its hash always differs from the one taken at load; a conflict check there would report the user's own edit.
+
+**Test seam.** `spawnEditorFallbackAndWait` accepts a `runEditor: ((URL) -> Bool)?` parameter (default `nil` → the real `spawnEditorAndWait`). When non-nil it replaces the per-iteration editor-open step, so tests can drive the reopen loop — introduce a syntax error, observe the injected comment block, fix, write — without a real `$EDITOR` or TTY (`EditorFallbackRoundTripTests`). It is test-only and UI-thread-only; production callers pass nothing. This mirrors the `EditorBridge` `SessionOverride?` seam.
 
 ### 10.4 Interfaces and Contracts
 
