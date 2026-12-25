@@ -46,8 +46,8 @@ extension AppDriver {
     ///    c. Take out the comment block of the previous pass, then run
     ///       `LintService.syntaxPrePass`. On error: inject the normative comment
     ///       block at the top of the file and loop back to (a) — unless the user
-    ///       deleted the previous block, which force-accepts the text. On success:
-    ///       break.
+    ///       deleted the previous block, which force-accepts the text, or saved
+    ///       nothing, which cancels the edit. On success: break.
     /// 4. Whole `.lua` file: post `.writeBackSucceeded`, which reloads the source.
     ///    The editor has already saved the file, so there is nothing to write and
     ///    no hash to compare: the edit itself always changes the hash.
@@ -157,13 +157,22 @@ extension AppDriver {
         // read file, syntax pre-pass. On error: inject comment block and loop.
         // On success: break and dispatch write-back.
         var injectedBlock: String?
+        // The text without the block, as it was when the editor opened.
+        var openedText = fragment.code
         while true {
             // No editor opened: spawnEditorAndWait has set the transient that says
-            // why. Leave the file alone.
-            guard editStep(editURL) else { return }
+            // why. Leave the file as it was.
+            let openedData = try? Data(contentsOf: editURL)
+            guard editStep(editURL) else {
+                if injectedBlock != nil, !isStructured {
+                    try? Data(openedText.utf8).write(to: editURL, options: .atomic)
+                }
+                return
+            }
 
             // Read the edited bytes from the temp file (or the source file).
             let savedText: String
+            let unchanged: Bool
             do {
                 let data = try Data(contentsOf: editURL)
                 // Cap at structuredFileSizeLimit before the pre-pass.
@@ -179,6 +188,7 @@ extension AppDriver {
                     return
                 }
                 savedText = text
+                unchanged = data == openedData
             } catch {
                 channel.post(
                     .writeBackFailed(
@@ -188,16 +198,21 @@ extension AppDriver {
             }
 
             // The block is MoonSwift's message, not part of the edit.
-            let editedText = injectedBlock.map { Self.removing(block: $0, from: savedText) } ?? savedText
-            let blockDeleted = injectedBlock != nil && editedText == savedText
+            let withoutBlock = injectedBlock.flatMap { Self.removing(block: $0, from: savedText) }
+            let blockDeleted = injectedBlock != nil && withoutBlock == nil
+            let editedText = withoutBlock ?? savedText
 
             // Syntax pre-pass.
             let prePassFrag = LuaSourceFragment(code: editedText, provenance: fragment.provenance)
-            if !blockDeleted, let diag = lint.syntaxPrePass(prePassFrag) {
+            let diag = blockDeleted ? nil : lint.syntaxPrePass(prePassFrag)
+            // The editor saved nothing: the user gave up, or the editor does not
+            // wait (`code` without `-w`). Opening it again would never end.
+            let cancelled = diag != nil && unchanged
+            if let diag, !cancelled {
                 // Error: inject normative comment block (ux-spec §7.3) at the top
                 // of the temp file, then loop back to open the editor again.
                 let commentBlock = Self.syntaxErrorCommentBlock(diag)
-                let newText = commentBlock + editedText
+                let newText = Self.matchingLineEnds(of: editedText, in: commentBlock) + editedText
                 do {
                     try Data(newText.utf8).write(to: editURL, options: .atomic)
                 } catch {
@@ -208,8 +223,15 @@ extension AppDriver {
                     return
                 }
                 injectedBlock = commentBlock
+                openedText = editedText
                 // Loop: re-open the editor with the annotated file.
                 continue
+            }
+
+            if cancelled {
+                state.transient = TransientMessage(text: "Edit cancelled: the syntax error is still there.")
+                tickSource.arm(interval: TickInterval.transientExpiry)
+                if isStructured { return }
             }
 
             // CR-023: use fragment-derived SourceID, not state.selection.
@@ -219,7 +241,7 @@ extension AppDriver {
             // reload is left. It shows whatever is on disk, so a change made by
             // another program is neither hidden nor overwritten.
             guard isStructured else {
-                if editedText != savedText {
+                if withoutBlock != nil {
                     do {
                         try Data(editedText.utf8).write(to: editURL, options: .atomic)
                     } catch {
@@ -234,7 +256,10 @@ extension AppDriver {
             }
 
             // Syntax clean — dispatch WriteBackCoordinator.write on a background Task.
-            let capturedText = editedText
+            // Editors end a file with a newline; a value that had none keeps none, as
+            // in the nvim pane (NvimBufferText).
+            let addedNewline = editedText.utf8.last == 0x0A && fragment.code.utf8.last != 0x0A
+            let capturedText = addedNewline ? String(decoding: editedText.utf8.dropLast(), as: UTF8.self) : editedText
             let capturedFragment = fragment
             Task { [channel] in
                 let result = await WriteBackCoordinator.write(
@@ -282,18 +307,47 @@ extension AppDriver {
     /// -- Fix the error above, then save to continue. Delete this block to force-accept.
     /// ```
     static func syntaxErrorCommentBlock(_ diag: Diagnostic) -> String {
-        "-- SYNTAX ERROR: \(diag.message) (line \(diag.line))\n"
+        // A Lua message quotes source text, which can span lines. The block must
+        // stay two lines, or its rest would be read as code.
+        let message = diag.message.split(whereSeparator: \.isNewline).joined(separator: " ")
+        return "-- SYNTAX ERROR: \(message) (line \(diag.line))\n"
             + "-- Fix the error above, then save to continue."
             + " Delete this block to force-accept.\n"
     }
 
-    /// `text` without the lines of an injected comment block. A line counts only
-    /// when it equals a line of `block`, so the user's own comments stay.
-    static func removing(block: String, from text: String) -> String {
-        let blockLines = Set(block.split(separator: "\n").map(String.init))
-        return text.components(separatedBy: "\n")
-            .filter { !blockLines.contains($0) }
-            .joined(separator: "\n")
+    /// `text` without the injected comment block, or `nil` when the block is no
+    /// longer there.
+    ///
+    /// The two lines are removed once, where they stand together; line ends do not
+    /// matter, because an editor may convert them. When only one of them is left,
+    /// at the top, the block counts as kept: only deleting it whole accepts a text
+    /// with an error. No other line is touched, whatever it says.
+    static func removing(block: String, from text: String) -> String? {
+        func content(_ line: ArraySlice<UInt8>) -> ArraySlice<UInt8> {
+            line.last == 0x0D ? line.dropLast() : line
+        }
+        let marks = Array(block.utf8).split(separator: 0x0A)
+        var lines = Array(text.utf8).split(separator: 0x0A, omittingEmptySubsequences: false)
+        guard marks.count == 2 else { return nil }
+        if let at = lines.indices.dropLast().first(where: {
+            content(lines[$0]) == marks[0] && content(lines[$0 + 1]) == marks[1]
+        }) {
+            lines.removeSubrange(at...(at + 1))
+        } else if let first = lines.first, marks.contains(content(first)) {
+            lines.removeFirst()
+        } else {
+            return nil
+        }
+        return String(decoding: Array(lines.joined(separator: [0x0A])), as: UTF8.self)
+    }
+
+    /// `block` with CRLF line ends when `text` uses them, so that the file does not
+    /// end up with both.
+    private static func matchingLineEnds(of text: String, in block: String) -> String {
+        guard let end = text.utf8.firstIndex(of: 0x0A), end != text.utf8.startIndex,
+            text.utf8[text.utf8.index(before: end)] == 0x0D
+        else { return block }
+        return block.split(separator: "\n").map { $0 + "\r\n" }.joined()
     }
 
     // MARK: Editor spawn
@@ -381,7 +435,10 @@ extension AppDriver {
             process.waitUntilExit()
             editorRan = true
         } catch {
-            // Editor could not be launched — fall through to resume.
+            // Editor could not be launched — say so, then resume.
+            state.transient = TransientMessage(
+                text: "$EDITOR '\(editorURL.lastPathComponent)' could not be started.")
+            tickSource.arm(interval: TickInterval.transientExpiry)
         }
 
         // 5. Resume the terminal (TTY-gated).

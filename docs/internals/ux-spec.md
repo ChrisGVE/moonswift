@@ -739,14 +739,26 @@ P2 audit, #16.)
    -- SYNTAX ERROR: <message> (line N)
    -- Fix the error above, then save to continue. Delete this block to force-accept.
    ```
-   (kubectl pattern) [PRD F8a] The block is MoonSwift's message: it is taken out again before the next check and before saving, so it neither piles up nor ends in the source. If the user deleted it, the text is saved as it is, even with a syntax error.
+   (kubectl pattern) [PRD F8a] The block is MoonSwift's message: it is taken out again before the next check and before saving, so it neither piles up nor ends in the source. If the user deleted it, the text is saved as it is, even with a syntax error. A message over several lines is put on one, so the block is always two lines.
+
+   If the editor saved nothing and the error is still there, the round trip ends with this transient; a whole `.lua` file keeps its last saved text, without the block:
+   ```
+   Edit cancelled: the syntax error is still there.
+   ```
 8. On success: a structured-file fragment is written back by span-splice. A whole `.lua` file was already saved by the editor, so MoonSwift only reloads it. [PRD F8a]
 9. Conflict guard, for structured-file fragments: if the file hash changed since load, prompt:
    ```
    File changed externally. [r]eload / [o]verwrite / [d]iff / [c]ancel
    ```
    [PRD F8a] A whole `.lua` file gets no prompt: the user's own save changes the hash, and the reload shows what is on disk without overwriting anything.
-10. No editor could be opened (`$EDITOR` unset or invalid): the transient of §6.4 says why, the round trip ends, and no file is changed.
+10. No editor could be opened: the round trip ends, no file is changed, and one of these transients says why:
+   ```
+   $EDITOR is not set. Set it to open the project file.
+   $EDITOR is empty after trimming.
+   $EDITOR must be an absolute path.
+   $EDITOR '<name>' is not executable.
+   $EDITOR '<name>' could not be started.
+   ```
 
 ### 7.4 P4b — Embedded Neovim (ext_linegrid) pane
 

@@ -267,12 +267,12 @@ struct EditorFallbackRoundTripTests {
     /// that rejects any text containing `BROKEN`. `edits` maps the text the
     /// editor shows to the text it saves, one entry per opening.
     private func roundTrip(
-        json: Bool, edits: [(String) -> String]
+        json: Bool, content given: String? = nil, edits: [(String) -> String], timeout: Double = 3
     ) async throws -> (shown: [String], event: AppEvent?, file: String) {
         let root = try WriteBackFixtures.tempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let fileURL = root.appendingPathComponent(json ? "c.json" : "script.lua")
-        let content = json ? #"{"s": "return 1"}"# : "return 1\n"
+        let content = given ?? (json ? #"{"s": "return 1"}"# : "return 1\n")
         try content.write(to: fileURL, atomically: true, encoding: .utf8)
         let provenance =
             json
@@ -299,7 +299,7 @@ struct EditorFallbackRoundTripTests {
                 try? edits[shown.count - 1](text).write(to: url, atomically: true, encoding: .utf8)
                 return true
             })
-        let event = await waitForEvent(in: channel) {
+        let event = await waitForEvent(in: channel, timeoutSeconds: timeout) {
             switch $0 {
             case .writeBackSucceeded, .conflictDetected, .writeBackFailed, .writeBackBlocked: return true
             default: return false
@@ -337,5 +337,58 @@ struct EditorFallbackRoundTripTests {
             json: false, edits: [{ _ in "BROKEN" }, { $0 + " still" }, { _ in "return 3" }])
         #expect(result.shown.count == 3)
         #expect(result.shown.last?.components(separatedBy: "-- SYNTAX ERROR").count == 2)
+    }
+
+    @Test("saving nothing cancels the edit instead of reopening for ever")
+    func unchangedCancels() async throws {
+        let first = try await roundTrip(json: false, content: "BROKEN\n", edits: Array(repeating: { $0 }, count: 5))
+        #expect(first.shown.count == 1)
+        #expect(first.file == "BROKEN\n")
+        let second = try await roundTrip(json: false, edits: [{ _ in "BROKEN\n" }] + Array(repeating: { $0 }, count: 5))
+        #expect(second.shown.count == 2)
+        #expect(second.file == "BROKEN\n")
+    }
+
+    @Test("the comment block is taken out when the editor cannot be opened again")
+    func editorGoneAfterAnnotation() async throws {
+        let result = try await roundTrip(json: false, edits: [{ _ in "BROKEN\n" }], timeout: 0.1)
+        #expect(result.shown.count == 2)
+        #expect(result.file == "BROKEN\n")
+    }
+
+    @Test("CRLF line ends stay, and do not hide the comment block")
+    func crlf() async throws {
+        let broken = "BROKEN\r\nend\r\n"
+        let result = try await roundTrip(
+            json: false,
+            edits: [{ _ in broken }, { $0.replacingOccurrences(of: "BROKEN", with: "do") }])
+        #expect(result.shown.last?.utf8.filter { $0 == 0x0A }.count == 4)
+        #expect(result.shown.last?.utf8.filter { $0 == 0x0D }.count == 4)
+        #expect(result.file == "do\r\nend\r\n")
+    }
+
+    @Test("the final newline of an editor does not enter a value that had none")
+    func fieldKeepsNoNewline() async throws {
+        let result = try await roundTrip(json: true, edits: [{ _ in "return 5\n" }])
+        #expect(result.file == #"{"s": "return 5"}"#)
+    }
+
+    @Test("a message over several lines gives a two-line block and removes no source line")
+    func multiLineMessage() throws {
+        let block = AppDriver.syntaxErrorCommentBlock(
+            Diagnostic(
+                severity: .error, line: 9, message: "'}' expected near '[[usage:\nend\r\nbye]]'",
+                source: .syntaxPrePass))
+        #expect(block.split(separator: "\n").count == 2)
+        #expect(block.hasPrefix("-- SYNTAX ERROR: '}' expected near '[[usage: end bye]]' (line 9)\n"))
+        let source = "f()\nend\nbye]]\n"
+        #expect(AppDriver.removing(block: block, from: block + source) == source)
+        #expect(AppDriver.removing(block: block, from: source) == nil)
+        let crlf = (block + source).split(separator: "\n").map { $0 + "\r\n" }.joined()
+        #expect(AppDriver.removing(block: block, from: crlf) == "f()\r\nend\r\nbye]]\r\n")
+        let half = block.split(separator: "\n")[1] + "\n" + source
+        #expect(AppDriver.removing(block: block, from: half) == source)
+        // Only the injected pair goes; the same words further down stay.
+        #expect(AppDriver.removing(block: block, from: block + source + block) == source + block)
     }
 }

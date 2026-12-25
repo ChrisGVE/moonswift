@@ -598,6 +598,12 @@ private func reduceWriteBackFailed(
         return (s, [])
     }
     s.transient = TransientMessage(text: message)
+    // The diff could not be built: back to the dialog, which still holds the edit.
+    // `.building` takes no keys, so staying there would lock the program.
+    if case .diffView(.building) = s.focus {
+        s.focus = s.pendingConflictModal.map { .conflictModal($0) } ?? .pane(.codePane)
+        s.pendingConflictModal = nil
+    }
     return (s, [armTickIfNeeded(s)].compactMap { $0 })
 }
 

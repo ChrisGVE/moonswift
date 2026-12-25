@@ -345,12 +345,17 @@ struct WriteBackSyntaxPrePassTests {
 @Suite("DiffView — content built from the file on disk")
 struct DiffViewContentTests {
 
-    @Test("the left side shows the whole decoded field value")
-    func leftSideIsDecodedValue() async throws {
+    @Test(
+        "the left side shows the whole decoded value, or what replaced the string",
+        arguments: [
+            (#"{"s": "print(\"one\")\nreturn 1"}"#, ["print(\"one\")", "return 1"]),
+            (#"{"s": 5}"#, ["5"]),
+        ])
+    func leftSideIsDecodedValue(onDisk: String, expected: [String]) async throws {
         let dir = try WriteBackFixtures.tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let fileURL = dir.appendingPathComponent("c.json")
-        try #"{"s": "print(\"one\")\nreturn 1"}"#.write(to: fileURL, atomically: true, encoding: .utf8)
+        try onDisk.write(to: fileURL, atomically: true, encoding: .utf8)
         let provenance = try WriteBackFixtures.structuredProvenance(
             fileURL: fileURL, jsonpath: "$.s", format: .json)
 
@@ -373,7 +378,59 @@ struct DiffViewContentTests {
             Issue.record("expected diffViewReady")
             return
         }
-        #expect(diff.leftLines == ["print(\"one\")", "return 1"])
+        #expect(diff.leftLines == expected)
         #expect(diff.rightLines == ["return 2"])
+    }
+
+    @Test("a diff that cannot be built returns to the conflict dialog")
+    func failedBuildRestoresDialog() throws {
+        let provenance = FragmentProvenance(
+            file: URL(fileURLWithPath: "/tmp/c.json"), jsonpath: "$.s", document: 0,
+            byteRange: 0..<1, lineOffset: 0, contentHash: SHA256.hash(data: Data()))
+        let modal = ConflictModalState(
+            fileURL: provenance.file, expectedHash: provenance.contentHash, editedText: "return 2",
+            fragment: LuaSourceFragment(code: "return 1", provenance: provenance))
+        var state = makeDiffViewState(phase: .building)
+        state.pendingConflictModal = modal
+        let (next, _) = dvApply(state, .writeBackFailed(.ioFailure("gone")))
+        #expect(next.focus == .conflictModal(modal))
+        #expect(next.pendingConflictModal == nil)
+        #expect(next.transient?.text.contains("gone") == true)
+    }
+
+    @Test("overwrite saves a text that was accepted with its syntax error")
+    func overwriteKeepsForceAccepted() async throws {
+        let dir = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("c.json")
+        try #"{"s": "return 1"}"#.write(to: fileURL, atomically: true, encoding: .utf8)
+        let provenance = try WriteBackFixtures.structuredProvenance(
+            fileURL: fileURL, jsonpath: "$.s", format: .json)
+        var seed = AppState()
+        seed.launch = .project(dir)
+        seed.project = .loaded(ProjectFile(luaVersion: "5.4"), diagnostics: [])
+        let channel = EventChannel()
+        let driver = AppDriver(
+            channel: channel,
+            pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel),
+            suspender: RecordingTerminalSuspender(), seed: seed,
+            lintService: MockLintService(prePass: { _ in
+                Diagnostic(severity: .error, line: 1, message: "bad", source: .syntaxPrePass)
+            }))
+        driver.executeWriteBack(
+            fragment: LuaSourceFragment(code: "return 1", provenance: provenance),
+            editedText: "BROKEN", force: true)
+        let event = await waitForEvent(in: channel) {
+            switch $0 {
+            case .writeBackSucceeded, .writeBackFailed, .writeBackBlocked: return true
+            default: return false
+            }
+        }
+        guard case .writeBackSucceeded = event else {
+            Issue.record("expected writeBackSucceeded, got \(String(describing: event))")
+            return
+        }
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == #"{"s": "BROKEN"}"#)
     }
 }

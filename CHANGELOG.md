@@ -164,6 +164,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- JSON fields that contain an escaped character, such as a quote or a line end,
+  can be saved. The save was refused before (#46).
+- Editing through `$EDITOR`: a whole `.lua` file reloads after the edit instead of
+  always reporting an external change (#44). With no usable `$EDITOR`, a file that
+  has a syntax error stays as it is; it used to fill up with comment blocks while
+  the program hung (#45). Deleting the syntax error comment accepts the text, the
+  comment never ends in the saved source, and closing the editor without saving
+  cancels the edit (#47). A field no longer gains the final newline of the editor.
+- A conflict diff that cannot be built returns to the conflict dialog. It used to
+  stay at `Building diff…` and take no keys.
 - Embedded nvim (`<C-e>`) no longer stays at "Connecting…": its screen is drawn,
   with a visible cursor, at the size of the code pane. Typed keys arrive in
   order, whole `.lua` files open with their content, `:w` saves (it was refused

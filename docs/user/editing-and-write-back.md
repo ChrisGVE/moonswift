@@ -110,7 +110,13 @@ re-opens with a comment block at the top describing the error:
 Fix the error and save, or delete the two-line comment block entirely and save
 to force-accept the text as-is. The loop repeats until the syntax is clean or
 the comment block is absent. MoonSwift removes the block itself when it saves, so
-you can leave it in place while you fix the error.
+you can leave it in place while you fix the error. For a whole `.lua` file the
+block stands in the file itself while the editor is open.
+
+If you close the editor without saving, the edit is cancelled and MoonSwift shows
+*Edit cancelled: the syntax error is still there.* A whole `.lua` file then keeps
+what you saved last; an edit of a field is dropped. An editor that returns at once
+(`code` without `-w`) ends the same way, so use its waiting option.
 
 ---
 

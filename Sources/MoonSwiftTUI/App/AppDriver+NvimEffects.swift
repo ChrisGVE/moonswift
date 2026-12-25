@@ -183,7 +183,10 @@ extension AppDriver {
                 editedText: resolvedText,
                 projectRoot: projectRoot,
                 lintService: lint,
-                force: force
+                force: force,
+                // `[o]verwrite`: the text passed the check, or was accepted with its
+                // error, before the conflict was found. Refusing it now would lose it.
+                acceptSyntaxErrors: force
             )
 
             switch result.outcome {
@@ -217,8 +220,8 @@ extension AppDriver {
     /// Build the `DiffViewState` off the UI thread (ARCHITECTURE.md §10.4.10).
     ///
     /// Re-reads the on-disk file, evaluates the field's JSONPath on it, and
-    /// constructs left/right line arrays from the decoded value. Posts `.diffViewReady` on success or
-    /// `.writeBackFailed(.ioFailure)` on any error.
+    /// constructs left/right line arrays from the decoded value. Posts
+    /// `.diffViewReady` on success or `.writeBackFailed(.ioFailure)` on any error.
     func executeBuildDiffView(
         fileURL: URL,
         expectedHash: SHA256Digest,
@@ -252,13 +255,15 @@ extension AppDriver {
                     }
                     // The decoded value, as the right side is: the bytes in the
                     // file carry escapes or indentation the edit does not have.
-                    guard case .string(let value) = first.value else {
-                        channel.post(
-                            .writeBackFailed(
-                                .ioFailure("the field is no longer a string")))
-                        return
+                    if case .string(let value) = first.value {
+                        leftText = value
+                    } else {
+                        // No longer a string: show it as it is written.
+                        let span = try SpanLocator.locateSpan(
+                            in: currentData, format: fmt, path: first.path.steps,
+                            document: fragment.provenance.document)
+                        leftText = String(decoding: currentData[span.byteRange], as: UTF8.self)
                     }
-                    leftText = value
                 } else {
                     leftText = String(data: currentData, encoding: .utf8) ?? ""
                 }
