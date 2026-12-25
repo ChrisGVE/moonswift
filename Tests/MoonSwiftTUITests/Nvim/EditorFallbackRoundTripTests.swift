@@ -42,6 +42,11 @@ private final class FakeEditorRunner: @unchecked Sendable {
     }
 }
 
+/// The 1-based line of `text` that holds `BROKEN`, as Lua would count it.
+private func lineOfBroken(in text: String) -> Int? {
+    text.components(separatedBy: "\n").firstIndex { $0.contains("BROKEN") }.map { $0 + 1 }
+}
+
 private func projectState(root: URL) -> AppState {
     var s = AppState()
     s.launch = .project(root)
@@ -286,8 +291,9 @@ struct EditorFallbackRoundTripTests {
             suspender: RecordingTerminalSuspender(),
             seed: projectState(root: root),
             lintService: MockLintService(prePass: { frag in
-                frag.code.contains("BROKEN")
-                    ? Diagnostic(severity: .error, line: 1, message: "bad", source: .syntaxPrePass) : nil
+                lineOfBroken(in: frag.code).map {
+                    Diagnostic(severity: .error, line: $0, message: "bad", source: .syntaxPrePass)
+                }
             }))
         var shown: [String] = []
         driver.spawnEditorFallbackAndWait(
@@ -329,6 +335,54 @@ struct EditorFallbackRoundTripTests {
             return
         }
         #expect(result.file == (json ? #"{"s": "-- mine\nreturn 2"}"# : "-- mine\nreturn 2"))
+    }
+
+    @Test("the comment block names the line as the editor shows it", arguments: [false, true])
+    func lineNumberCountsTheBlock(json: Bool) async throws {
+        let result = try await roundTrip(json: json, edits: [{ _ in "a = 1\nBROKEN\n" }], timeout: 0.1)
+        let shown = try #require(result.shown.last)
+        #expect(lineOfBroken(in: shown) == 4)
+        #expect(shown.hasPrefix("-- SYNTAX ERROR: bad (line 4)\n"))
+    }
+
+    @Test("line numbers inside Lua's own message count the block too")
+    func lineNumberInsideMessage() async throws {
+        let root = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fileURL = root.appendingPathComponent("script.lua")
+        try "return 1\n".write(to: fileURL, atomically: true, encoding: .utf8)
+        let driver = AppDriver(
+            channel: EventChannel(),
+            pump: EventPump(source: ScriptedEventSource([]), channel: EventChannel()),
+            tickSource: TickSource(channel: EventChannel()),
+            suspender: RecordingTerminalSuspender(),
+            seed: projectState(root: root), lintService: LintService())
+        var shown = ""
+        var opens = 0
+        driver.spawnEditorFallbackAndWait(
+            fragment: LuaSourceFragment(
+                code: "return 1\n", provenance: try WriteBackFixtures.luaProvenance(fileURL: fileURL)),
+            runEditor: { url in
+                shown = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                opens += 1
+                guard opens == 1 else { return false }
+                try? "if x then\n  y()\n".write(to: url, atomically: true, encoding: .utf8)
+                return true
+            })
+        #expect(shown.contains("(to close 'if' at line 3)"), "\(shown)")
+    }
+
+    @Test("an old block in the source does not make a kept block accept the error")
+    func oldBlockRemovedNewKept() async throws {
+        let old = AppDriver.syntaxErrorCommentBlock(
+            Diagnostic(severity: .error, line: 1, message: "bad", source: .syntaxPrePass))
+        let result = try await roundTrip(
+            json: false, content: old + "BROKEN\n",
+            edits: [{ $0 + "-- x\n" }, { $0.replacingOccurrences(of: old, with: "") }], timeout: 0.1)
+        // Not accepted: the editor opens a third time, on a text with one block.
+        #expect(result.shown.count == 3)
+        #expect(result.shown.last?.components(separatedBy: "-- SYNTAX ERROR").count == 2)
+        #expect(result.file == "BROKEN\n-- x\n")
     }
 
     @Test("a second failed attempt shows one comment block, not two")
@@ -384,9 +438,9 @@ struct EditorFallbackRoundTripTests {
         #expect(block.hasPrefix("-- SYNTAX ERROR: '}' expected near '[[usage: end bye]]' (line 9)\n"))
     }
 
-    /// `removingBlock` on text, with `opened` as the text under the block.
-    private func cut(_ saved: String, opened: String) -> String? {
-        AppDriver.removingBlock(from: Data(saved.utf8), opened: Data(opened.utf8))
+    /// `removingBlock` on text, with `opened` as the text under `block`.
+    private func cut(_ saved: String, block: String, opened: String) -> String? {
+        AppDriver.removingBlock(block, from: Data(saved.utf8), opened: Data(opened.utf8))
             .map { String(decoding: $0, as: UTF8.self) }
     }
 
@@ -396,20 +450,42 @@ struct EditorFallbackRoundTripTests {
             Diagnostic(severity: .error, line: 9, message: "bad", source: .syntaxPrePass))
         let lines = block.split(separator: "\n").map(String.init)
         let source = "f()\nend\n"
-        #expect(cut(block + source, opened: source) == source)
-        #expect(cut(source, opened: source) == nil)
+        #expect(cut(block + source, block: block, opened: source) == source)
+        #expect(cut(source, block: block, opened: source) == nil)
         let crlf = (block + source).split(separator: "\n").map { $0 + "\r\n" }.joined()
-        #expect(cut(crlf, opened: source) == "f()\r\nend\r\n")
+        #expect(cut(crlf, block: block, opened: source) == "f()\r\nend\r\n")
         // One line left, a line between them, text typed into them.
-        #expect(cut(lines[1] + "\n" + source, opened: source) == source)
-        #expect(cut(lines[0] + "\n\n" + lines[1] + "\n" + source, opened: source) == "\n" + source)
-        #expect(cut(lines[0] + " why?\n" + lines[1] + "\n" + source, opened: source) == source)
-        #expect(cut("local a = 1" + block + source, opened: source) == "local a = 1\n" + source)
-        #expect(cut("local a = 1" + crlf, opened: source) == "local a = 1\r\nf()\r\nend\r\n")
+        #expect(cut(lines[1] + "\n" + source, block: block, opened: source) == source)
+        #expect(cut(lines[0] + "\n\n" + lines[1] + "\n" + source, block: block, opened: source) == "\n" + source)
+        #expect(cut(lines[0].dropLast() + " why?\n" + lines[1] + "\n" + source, block: block, opened: source) == source)
+        #expect(cut("local a = 1" + block + source, block: block, opened: source) == "local a = 1\n" + source)
+        #expect(cut("local a = 1" + crlf, block: block, opened: source) == "local a = 1\r\nf()\r\nend\r\n")
         // The same words in the source stay, with the block and without it.
         let own = source + block
-        #expect(cut(block + own, opened: own) == own)
-        #expect(cut(own, opened: own) == nil)
+        #expect(cut(block + own, block: block, opened: own) == own)
+        #expect(cut(own, block: block, opened: own) == nil)
+        // Text behind a complete line may be code that was joined onto it.
+        #expect(cut(lines[0] + "\n" + lines[1] + source, block: block, opened: source) == source)
+        #expect(cut(lines[0] + source, block: block, opened: source) == source)
+        #expect(cut(lines[0] + " " + lines[1] + " " + source, block: block, opened: source) == " " + source)
+        #expect(cut(lines[0] + " \n" + lines[1] + "\t\n" + source, block: block, opened: source) == source)
+    }
+
+    @Test("a kept block counts as kept when an older block was deleted from the source")
+    func removingBlockWithOldOne() throws {
+        func block(_ line: Int) -> String {
+            AppDriver.syntaxErrorCommentBlock(
+                Diagnostic(severity: .error, line: line, message: "bad", source: .syntaxPrePass))
+        }
+        let source = "f()\nend\n"
+        let opened = block(2) + source
+        #expect(cut(block(6) + source, block: block(6), opened: opened) == source)
+        #expect(cut(block(6) + opened, block: block(6), opened: opened) == opened)
+        #expect(cut(opened, block: block(6), opened: opened) == nil)
+        #expect(cut(source, block: block(6), opened: opened) == nil)
+        // The instruction line is the same in both blocks: the one under the kept
+        // message goes, also with code joined onto it.
+        #expect(cut(block(6).dropLast() + source, block: block(6), opened: opened) == source)
     }
 
     @Test(

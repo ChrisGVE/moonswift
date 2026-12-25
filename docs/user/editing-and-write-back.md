@@ -104,12 +104,13 @@ When using `$EDITOR`, if your edit contains a Lua syntax error the editor
 re-opens with a comment block at the top describing the error:
 
 ```lua
--- SYNTAX ERROR: unexpected symbol near 'end' (line 3)
+-- SYNTAX ERROR: unexpected symbol near 'end' (line 5)
 -- Fix the error above, then save to continue. Delete this block to force-accept.
 ```
 
-Fix the error and save, or delete the two-line comment block entirely and save
-to force-accept the text as-is. The loop repeats until the syntax is clean or
+The line number is the one your editor shows, with the two lines of the comment
+counted. Fix the error and save, or delete the two-line comment block entirely
+and save to force-accept the text as-is. The loop repeats until the syntax is clean or
 the comment block is absent. MoonSwift removes the block itself when it saves, so
 you can leave it in place while you fix the error. For a whole `.lua` file the
 block stands in the file itself while the editor is open.

@@ -739,7 +739,7 @@ P2 audit, #16.)
    -- SYNTAX ERROR: <message> (line N)
    -- Fix the error above, then save to continue. Delete this block to force-accept.
    ```
-   (kubectl pattern) [PRD F8a] The block is MoonSwift's message: it is taken out again before the next check and before saving, so it neither piles up nor ends in the source. If the user deleted it, the text is saved as it is, even with a syntax error. A message over several lines is put on one, so the block is always two lines.
+   (kubectl pattern) [PRD F8a] The block is MoonSwift's message: it is taken out again before the next check and before saving, so it neither piles up nor ends in the source. If the user deleted it, the text is saved as it is, even with a syntax error. A message over several lines is put on one, so the block is always two lines. Line numbers count these two lines: they are the ones the editor shows while the block is there.
 
    If the editor is closed without saving while the error is there, the round trip ends with this transient: at once when nothing was saved before, otherwise when it happens twice in a row. A whole `.lua` file keeps its last saved text, without the block; the text of a field is dropped:
    ```

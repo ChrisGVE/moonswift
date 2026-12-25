@@ -8,12 +8,12 @@
 //
 // Methods:
 //   spawnEditorFallbackAndWait(_:) — $EDITOR fallback loop (ARCHITECTURE §10.8)
-//   syntaxErrorCommentBlock(_:)    — normative comment format (ux-spec §7.3)
 //   spawnEditorAndWait(url:)       — pump-park / suspend / spawn / resume
 //   yankToPasteboard(_:)           — pbcopy clipboard write
 //
 // Upstream: AppDriver.executeSingle (Effect arms .spawnEditor, .yank,
 //           .spawnEditorFallback), AppDriver+NvimEffects.swift
+// Uses: AppDriver+SyntaxErrorBlock.swift (the comment block of the syntax loop)
 // Downstream: EventChannel (posts AppEvent results)
 
 import Darwin
@@ -156,7 +156,7 @@ extension AppDriver {
         // Each iteration: park/suspend/spawn/resume (via spawnEditorAndWait),
         // read file, syntax pre-pass. On error: inject comment block and loop.
         // On success: break and dispatch write-back.
-        var annotated = false
+        var injectedBlock: String?
         var closedUnchanged = 0
         // The text without the block, as it was when the editor opened.
         var openedText = fragment.code
@@ -165,7 +165,7 @@ extension AppDriver {
             // why. Leave the file as it was.
             let openedData = try? Data(contentsOf: editURL)
             guard editStep(editURL) else {
-                if annotated, !isStructured {
+                if injectedBlock != nil, !isStructured {
                     try? Data(openedText.utf8).write(to: editURL, options: .atomic)
                     channel.post(.writeBackSucceeded(sourceID(for: fragment, projectRoot: projectRoot)))
                 }
@@ -180,7 +180,9 @@ extension AppDriver {
                 closedUnchanged = data == openedData ? closedUnchanged + 1 : 0
                 // The block is MoonSwift's message, not part of the edit. A source
                 // file loses it before anything below can end the round trip.
-                if annotated, let clean = Self.removingBlock(from: data, opened: Data(openedText.utf8)) {
+                if let injectedBlock,
+                    let clean = Self.removingBlock(injectedBlock, from: data, opened: Data(openedText.utf8))
+                {
                     blockKept = true
                     data = clean
                     if !isStructured { try clean.write(to: editURL, options: .atomic) }
@@ -206,15 +208,17 @@ extension AppDriver {
                 return
             }
 
-            let blockDeleted = annotated && !blockKept
+            let blockDeleted = injectedBlock != nil && !blockKept
 
-            // Syntax pre-pass.
-            let prePassFrag = LuaSourceFragment(code: editedText, provenance: fragment.provenance)
+            // Syntax pre-pass, with two empty lines in the place of the block, so that
+            // every line number in the message is the one the editor will show.
+            let prePassFrag = LuaSourceFragment(
+                code: Self.blockLinesPlaceholder + editedText, provenance: fragment.provenance)
             let diag = blockDeleted ? nil : lint.syntaxPrePass(prePassFrag)
             // Closed without saving: the user gave up, or the editor does not wait
             // (`code` without `-w`). Once an edit was saved it takes two in a row,
             // because the text of a field is lost with the temporary file.
-            let cancelled = diag != nil && closedUnchanged >= (annotated ? 2 : 1)
+            let cancelled = diag != nil && closedUnchanged >= (injectedBlock != nil ? 2 : 1)
             if let diag, !cancelled {
                 // Error: inject normative comment block (ux-spec §7.3) at the top
                 // of the temp file, then loop back to open the editor again.
@@ -229,7 +233,7 @@ extension AppDriver {
                     )
                     return
                 }
-                annotated = true
+                injectedBlock = commentBlock
                 openedText = editedText
                 // Loop: re-open the editor with the annotated file.
                 continue
@@ -292,84 +296,12 @@ extension AppDriver {
         }
     }
 
-    // MARK: Normative comment block
-
-    /// Build the normative comment block injected at the top of a temp file when
-    /// the syntax pre-pass fails (ux-spec §7.3, snapshot-tested exact format).
-    ///
-    /// Format (two lines, terminated by newline):
-    /// ```lua
-    /// -- SYNTAX ERROR: <message> (line N)
-    /// -- Fix the error above, then save to continue. Delete this block to force-accept.
-    /// ```
-    static func syntaxErrorCommentBlock(_ diag: Diagnostic) -> String {
-        // A Lua message quotes source text, which can span lines. The block must
-        // stay two lines, or its rest would be read as code.
-        let message = diag.message.split(whereSeparator: \.isNewline).joined(separator: " ")
-        return blockMarks[0] + "\(message) (line \(diag.line))\n" + blockMarks[1]
-            + " Delete this block to force-accept.\n"
-    }
-
-    /// `saved` without the injected comment block, or `nil` when both of its lines
-    /// are gone. `opened` is the text the block was put on.
-    ///
-    /// Each line is found by its fixed beginning and cut from there to the end of
-    /// the line, so a line the user typed into still counts as the block, and code
-    /// in front of it stays. A source may hold such a line of its own: it is left
-    /// alone, because `opened` then holds it too. Works on bytes, so that line ends
-    /// and invalid UTF-8 pass through.
-    static func removingBlock(from saved: Data, opened: Data) -> Data? {
-        var text = saved
-        var found = false
-        for mark in blockMarks.map({ Data($0.utf8) }) {
-            guard occurrences(of: mark, in: saved) > occurrences(of: mark, in: opened),
-                let start = text.range(of: mark)?.lowerBound
-            else { continue }
-            found = true
-            let lineStart = text[..<start].lastIndex(of: 0x0A).map { $0 + 1 } ?? text.startIndex
-            var end = text[start...].firstIndex(of: 0x0A) ?? text.endIndex
-            let onlyBlanksBefore = text[lineStart..<start].allSatisfy { $0 == 0x20 || $0 == 0x09 }
-            if onlyBlanksBefore {
-                if end < text.endIndex { end += 1 }
-                text.removeSubrange(lineStart..<end)
-            } else {
-                if text[end - 1] == 0x0D { end -= 1 }
-                text.removeSubrange(start..<end)
-            }
-        }
-        return found ? text : nil
-    }
-
-    /// The fixed beginnings of the two lines of the comment block.
-    private static let blockMarks = [
-        "-- SYNTAX ERROR: ", "-- Fix the error above, then save to continue.",
-    ]
-
-    private static func occurrences(of mark: Data, in text: Data) -> Int {
-        var count = 0
-        var rest = text.startIndex..<text.endIndex
-        while let hit = text.range(of: mark, in: rest) {
-            count += 1
-            rest = hit.upperBound..<text.endIndex
-        }
-        return count
-    }
-
     /// `text` without its final line end (LF or CRLF) when `loaded` had none.
     static func droppingAddedNewline(from text: String, loaded: String) -> String {
         guard loaded.utf8.last != 0x0A, text.utf8.last == 0x0A else { return text }
         var bytes = text.utf8.dropLast()
         if bytes.last == 0x0D, loaded.utf8.last != 0x0D { bytes = bytes.dropLast() }
         return String(decoding: bytes, as: UTF8.self)
-    }
-
-    /// `block` with CRLF line ends when `text` uses them, so that the file does not
-    /// end up with both.
-    private static func matchingLineEnds(of text: String, in block: String) -> String {
-        guard let end = text.utf8.firstIndex(of: 0x0A), end != text.utf8.startIndex,
-            text.utf8[text.utf8.index(before: end)] == 0x0D
-        else { return block }
-        return block.split(separator: "\n").map { $0 + "\r\n" }.joined()
     }
 
     // MARK: Editor spawn

@@ -1463,7 +1463,8 @@ Modified-file deltas (P4 F8b additions to existing files):
                                                       pendingConflictModal, nvimFallbackNotedThisSession,
                                                       nvimPendingResize, nvimResizeDeadline, terminalSize
   Sources/MoonSwiftTUI/App/AppDriver+NvimEffects.swift  ~280  nvim effect arms extracted from AppDriver
-  Sources/MoonSwiftTUI/App/AppDriver+EditorEffects.swift ~356  $EDITOR fallback + syntax loop + clipboard
+  Sources/MoonSwiftTUI/App/AppDriver+EditorEffects.swift ~430  $EDITOR fallback + syntax loop + clipboard
+  Sources/MoonSwiftTUI/App/AppDriver+SyntaxErrorBlock.swift ~130  comment block of the syntax loop: build + remove
   Tests/MoonSwiftPerfTests/PerfTests.swift      +130  NvimRedrawPerfTests suite (§3b)
 ```
 
