@@ -638,9 +638,18 @@ public final class AppDriver: @unchecked Sendable {
     }
 
     /// Reload a single source entry identified by `id` via the `SourceStore`.
-    private func executeLoadSource(id: SourceID) {
+    ///
+    /// In quick-file mode this reads the loaded file again and does not follow a
+    /// symlink that has changed since. The reload comes after a save, while nvim
+    /// may still show that file: with the text of another file as the source, the
+    /// next save would overwrite the other file. `<C-r>` follows the symlink.
+    func executeLoadSource(id: SourceID) {
         if case .quickFile = state.launch {
-            executeLoadSources()
+            if case .loaded(let fragment) = state.sources[id] {
+                sourceStore?.loadQuickFile(at: fragment.provenance.file, as: id)
+            } else {
+                executeLoadSources()
+            }
             return
         }
         guard let store = sourceStore,

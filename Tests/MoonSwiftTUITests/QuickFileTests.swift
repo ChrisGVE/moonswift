@@ -214,18 +214,35 @@ struct QuickFileTests {
         let channel = EventChannel()
         let driver = AppDriver(
             channel: channel, pump: EventPump(source: ScriptedEventSource([]), channel: channel),
-            tickSource: TickSource(channel: channel), seed: state, sourceStore: store)
+            tickSource: TickSource(channel: channel), seed: state, lintService: LintService(),
+            sourceStore: store)
         // The symlink moves to another directory while the text is edited: the save
         // goes to the file that was loaded.
         try files.removeItem(at: link)
         try files.createSymbolicLink(
             at: link, withDestinationURL: elsewhere.appendingPathComponent("other.lua"))
-        let root = try #require(driver.saveRoot(for: fragment))
-        #expect(driver.sourceID(for: fragment, projectRoot: root) == id)
-        let result = await WriteBackCoordinator.write(
-            fragment: fragment, editedText: "return 'new'", projectRoot: root,
-            lintService: LintService(), force: false)
-        #expect(result.newData != nil, "\(result.outcome)")
+        // Two saves of one nvim session, with the reload that follows a save between.
+        var current = fragment
+        for text in ["return 'first'", "return 'new'"] {
+            driver.state.sources[id] = .loaded(current)
+            driver.executeWriteBack(fragment: current, editedText: text, force: false)
+            var posted: [AppEvent] = []
+            for _ in 0..<3000 where posted.isEmpty {
+                posted = channel.drainAll()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            guard case .writeBackSucceeded(id)? = posted.first else {
+                Issue.record("not saved: \(posted)")
+                return
+            }
+            driver.executeLoadSource(id: id)
+            guard case .loaded(id, let reloaded) = await arrived.next() else {
+                Issue.record("not reloaded")
+                return
+            }
+            #expect(reloaded.code == text)
+            current = reloaded
+        }
         #expect(
             try String(contentsOf: targets.appendingPathComponent("two.lua"), encoding: .utf8)
                 == "return 'new'")
