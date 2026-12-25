@@ -87,13 +87,16 @@ public enum WriteBackCoordinator {
     ///                  escape guard.
     ///   - lintService: Injected lint service; only `syntaxPrePass` is called.
     ///   - force:       When `true`, the conflict check (step 5) is skipped.
+    ///   - acceptSyntaxErrors: When `true`, the syntax pre-pass (step 2) is
+    ///                  skipped: the user force-accepted the text (ux-spec §7.3).
     /// - Returns: A `WriteBackResult` describing the outcome and the new bytes.
     public static func write(
         fragment: LuaSourceFragment,
         editedText: String,
         projectRoot: URL,
         lintService: any LintServiceProtocol,
-        force: Bool
+        force: Bool,
+        acceptSyntaxErrors: Bool = false
     ) async -> WriteBackResult {
 
         // Step 1: Cap editedText at structuredFileSizeLimit (50 MiB).
@@ -109,7 +112,7 @@ public enum WriteBackCoordinator {
             code: editedText,
             provenance: fragment.provenance
         )
-        if let diagnostic = lintService.syntaxPrePass(prePassFragment) {
+        if !acceptSyntaxErrors, let diagnostic = lintService.syntaxPrePass(prePassFragment) {
             return WriteBackResult(outcome: .syntaxPrePassBlocked(diagnostic), newData: nil)
         }
 

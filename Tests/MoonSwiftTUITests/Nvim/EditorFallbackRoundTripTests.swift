@@ -262,4 +262,80 @@ struct EditorFallbackRoundTripTests {
         #expect(opens == 1)
         #expect(try String(contentsOf: fileURL, encoding: .utf8) == source)
     }
+
+    /// Run the fallback on `script.lua` or on `$.s` of `c.json`, with a pre-pass
+    /// that rejects any text containing `BROKEN`. `edits` maps the text the
+    /// editor shows to the text it saves, one entry per opening.
+    private func roundTrip(
+        json: Bool, edits: [(String) -> String]
+    ) async throws -> (shown: [String], event: AppEvent?, file: String) {
+        let root = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fileURL = root.appendingPathComponent(json ? "c.json" : "script.lua")
+        let content = json ? #"{"s": "return 1"}"# : "return 1\n"
+        try content.write(to: fileURL, atomically: true, encoding: .utf8)
+        let provenance =
+            json
+            ? try WriteBackFixtures.structuredProvenance(fileURL: fileURL, jsonpath: "$.s", format: .json)
+            : try WriteBackFixtures.luaProvenance(fileURL: fileURL)
+        let channel = EventChannel()
+        let driver = AppDriver(
+            channel: channel,
+            pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel),
+            suspender: RecordingTerminalSuspender(),
+            seed: projectState(root: root),
+            lintService: MockLintService(prePass: { frag in
+                frag.code.contains("BROKEN")
+                    ? Diagnostic(severity: .error, line: 1, message: "bad", source: .syntaxPrePass) : nil
+            }))
+        var shown: [String] = []
+        driver.spawnEditorFallbackAndWait(
+            fragment: LuaSourceFragment(code: "return 1", provenance: provenance),
+            runEditor: { url in
+                let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                shown.append(text)
+                guard shown.count <= edits.count else { return false }
+                try? edits[shown.count - 1](text).write(to: url, atomically: true, encoding: .utf8)
+                return true
+            })
+        let event = await waitForEvent(in: channel) {
+            switch $0 {
+            case .writeBackSucceeded, .conflictDetected, .writeBackFailed, .writeBackBlocked: return true
+            default: return false
+            }
+        }
+        return (shown, event, try String(contentsOf: fileURL, encoding: .utf8))
+    }
+
+    @Test("deleting the comment block force-accepts the text", arguments: [false, true])
+    func deletedBlockForceAccepts(json: Bool) async throws {
+        let result = try await roundTrip(json: json, edits: [{ _ in "BROKEN" }, { _ in "BROKEN" }])
+        #expect(result.shown.count == 2)
+        guard case .writeBackSucceeded = result.event else {
+            Issue.record("expected writeBackSucceeded, got \(String(describing: result.event))")
+            return
+        }
+        #expect(result.file == (json ? #"{"s": "BROKEN"}"# : "BROKEN"))
+    }
+
+    @Test("a kept comment block is not saved with the fixed text", arguments: [false, true])
+    func keptBlockIsRemoved(json: Bool) async throws {
+        let result = try await roundTrip(
+            json: json,
+            edits: [{ _ in "BROKEN" }, { $0.replacingOccurrences(of: "BROKEN", with: "-- mine\nreturn 2") }])
+        guard case .writeBackSucceeded = result.event else {
+            Issue.record("expected writeBackSucceeded, got \(String(describing: result.event))")
+            return
+        }
+        #expect(result.file == (json ? #"{"s": "-- mine\nreturn 2"}"# : "-- mine\nreturn 2"))
+    }
+
+    @Test("a second failed attempt shows one comment block, not two")
+    func blocksDoNotPileUp() async throws {
+        let result = try await roundTrip(
+            json: false, edits: [{ _ in "BROKEN" }, { $0 + " still" }, { _ in "return 3" }])
+        #expect(result.shown.count == 3)
+        #expect(result.shown.last?.components(separatedBy: "-- SYNTAX ERROR").count == 2)
+    }
 }

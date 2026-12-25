@@ -739,7 +739,7 @@ P2 audit, #16.)
    -- SYNTAX ERROR: <message> (line N)
    -- Fix the error above, then save to continue. Delete this block to force-accept.
    ```
-   (kubectl pattern) [PRD F8a]
+   (kubectl pattern) [PRD F8a] The block is MoonSwift's message: it is taken out again before the next check and before saving, so it neither piles up nor ends in the source. If the user deleted it, the text is saved as it is, even with a syntax error.
 8. On success: a structured-file fragment is written back by span-splice. A whole `.lua` file was already saved by the editor, so MoonSwift only reloads it. [PRD F8a]
 9. Conflict guard, for structured-file fragments: if the file hash changed since load, prompt:
    ```

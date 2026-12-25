@@ -43,8 +43,10 @@ extension AppDriver {
     ///       (`$EDITOR` unset or invalid) the sequence ends here: looping would
     ///       annotate the same unedited file again and again.
     ///    b. Read the edited bytes from the temp file (or the file directly).
-    ///    c. Run `LintService.syntaxPrePass`. On error: inject the normative
-    ///       comment block at the top of the file and loop back to (a). On success:
+    ///    c. Take out the comment block of the previous pass, then run
+    ///       `LintService.syntaxPrePass`. On error: inject the normative comment
+    ///       block at the top of the file and loop back to (a) — unless the user
+    ///       deleted the previous block, which force-accepts the text. On success:
     ///       break.
     /// 4. Whole `.lua` file: post `.writeBackSucceeded`, which reloads the source.
     ///    The editor has already saved the file, so there is nothing to write and
@@ -154,13 +156,14 @@ extension AppDriver {
         // Each iteration: park/suspend/spawn/resume (via spawnEditorAndWait),
         // read file, syntax pre-pass. On error: inject comment block and loop.
         // On success: break and dispatch write-back.
+        var injectedBlock: String?
         while true {
             // No editor opened: spawnEditorAndWait has set the transient that says
             // why. Leave the file alone.
             guard editStep(editURL) else { return }
 
             // Read the edited bytes from the temp file (or the source file).
-            let editedText: String
+            let savedText: String
             do {
                 let data = try Data(contentsOf: editURL)
                 // Cap at structuredFileSizeLimit before the pre-pass.
@@ -175,7 +178,7 @@ extension AppDriver {
                     channel.post(.writeBackFailed(.ioFailure("File is not valid UTF-8")))
                     return
                 }
-                editedText = text
+                savedText = text
             } catch {
                 channel.post(
                     .writeBackFailed(
@@ -184,9 +187,13 @@ extension AppDriver {
                 return
             }
 
+            // The block is MoonSwift's message, not part of the edit.
+            let editedText = injectedBlock.map { Self.removing(block: $0, from: savedText) } ?? savedText
+            let blockDeleted = injectedBlock != nil && editedText == savedText
+
             // Syntax pre-pass.
             let prePassFrag = LuaSourceFragment(code: editedText, provenance: fragment.provenance)
-            if let diag = lint.syntaxPrePass(prePassFrag) {
+            if !blockDeleted, let diag = lint.syntaxPrePass(prePassFrag) {
                 // Error: inject normative comment block (ux-spec §7.3) at the top
                 // of the temp file, then loop back to open the editor again.
                 let commentBlock = Self.syntaxErrorCommentBlock(diag)
@@ -200,6 +207,7 @@ extension AppDriver {
                     )
                     return
                 }
+                injectedBlock = commentBlock
                 // Loop: re-open the editor with the annotated file.
                 continue
             }
@@ -211,6 +219,16 @@ extension AppDriver {
             // reload is left. It shows whatever is on disk, so a change made by
             // another program is neither hidden nor overwritten.
             guard isStructured else {
+                if editedText != savedText {
+                    do {
+                        try Data(editedText.utf8).write(to: editURL, options: .atomic)
+                    } catch {
+                        channel.post(
+                            .writeBackFailed(
+                                .ioFailure("Cannot remove the error comment: \(error.localizedDescription)")))
+                        return
+                    }
+                }
                 channel.post(.writeBackSucceeded(fragmentID))
                 return
             }
@@ -224,7 +242,8 @@ extension AppDriver {
                     editedText: capturedText,
                     projectRoot: projectRoot,
                     lintService: lint,
-                    force: false
+                    force: false,
+                    acceptSyntaxErrors: blockDeleted
                 )
                 switch result.outcome {
                 case .success:
@@ -266,6 +285,15 @@ extension AppDriver {
         "-- SYNTAX ERROR: \(diag.message) (line \(diag.line))\n"
             + "-- Fix the error above, then save to continue."
             + " Delete this block to force-accept.\n"
+    }
+
+    /// `text` without the lines of an injected comment block. A line counts only
+    /// when it equals a line of `block`, so the user's own comments stay.
+    static func removing(block: String, from text: String) -> String {
+        let blockLines = Set(block.split(separator: "\n").map(String.init))
+        return text.components(separatedBy: "\n")
+            .filter { !blockLines.contains($0) }
+            .joined(separator: "\n")
     }
 
     // MARK: Editor spawn
