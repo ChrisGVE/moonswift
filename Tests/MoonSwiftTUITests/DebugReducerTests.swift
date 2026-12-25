@@ -161,8 +161,10 @@ struct DebugRunPreconditionTests {
 
     @Test("C-g with ready state emits debugRun effect and marks the launch pending")
     func readyStateEmitsDebugRun() {
-        let (state, _) = stateWithCode()
+        var (state, _) = stateWithCode()
+        state.bottomPane.outputBuffer = ["old"]
         let (next, effects) = reduce(state, .key(.char("g"), modifiers: .ctrl))
+        #expect(!next.bottomPane.outputBuffer.contains("old"), "the output of the run before goes")
         let hasDebugRun = effects.contains {
             if case .debugRun = $0 { return true }
             return false

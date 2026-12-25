@@ -139,7 +139,8 @@ Switch to the Debug tab (key `3`) or the code pane to step.
 
 Pressing `x` while a debug session is active terminates the session
 immediately, regardless of whether the VM is paused or running. This includes a
-script that loops before its first breakpoint. The status bar
+script that loops before its first breakpoint. Only a single long call into a
+library function (such as `string.rep`) has to return first. The status bar
 shows `Session stopped.` briefly. After stopping, you can start a new debug
 run with `<C-g>`.
 

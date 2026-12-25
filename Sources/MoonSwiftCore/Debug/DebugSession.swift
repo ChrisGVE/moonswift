@@ -72,8 +72,13 @@ public final class DebugSession: @unchecked Sendable {
 
     /// Deliver a user command to the parked VM thread.
     public func deliver(_ command: LuaDebugCommand) {
-        if command == .stop { state.withLock { $0.isStopped = true } }
+        if command == .stop { markStopped() }
         mailbox.put(command)
+    }
+
+    /// Records a stop without waking the parked VM thread.
+    func markStopped() {
+        state.withLock { $0.isStopped = true }
     }
 
     /// Whether a `.stop` was delivered, paused or not.

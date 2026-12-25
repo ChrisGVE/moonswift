@@ -341,6 +341,10 @@ private func launchDebugRun(
 
     // Auto-show Debug tab (ux-spec §7.2).
     s.bottomPane.activeTab = .debug
+    // As for a plain run, the output of the run before goes. The result of this
+    // one would be below it, often out of view.
+    s.bottomPane.outputBuffer.removeAll()
+    s.bottomPane.startRun(at: Date())
     // The session is active from here on, so `x` can stop it before its first
     // pause (#43) and a late event of an earlier session is told apart by its ID.
     let sessionID = DebugSessionID()

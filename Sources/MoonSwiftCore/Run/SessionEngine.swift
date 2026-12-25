@@ -314,11 +314,16 @@ public final class SessionEngine: SessionEngineProtocol {
     /// The mailbox wakes a paused VM only. A running one is cancelled in the
     /// engine, whose hook also reaches code that the debug handler does not see
     /// while stepping over it (#43).
+    ///
+    /// The order matters. The mark comes first, for a run that has not set
+    /// `debugRun` yet. The wake comes last: a script that is paused inside `pcall`
+    /// catches the error of the stop, and could pause again before the cancellation.
     private func stop(_ session: DebugSession) {
-        session.deliver(.stop)
+        session.markStopped()
         cancelLock.withLock {
             if let run = debugRun, run.id == session.id { run.engine.requestCancellation() }
         }
+        session.deliver(.stop)
     }
 
     public func requestPause(_ id: DebugSessionID) {
