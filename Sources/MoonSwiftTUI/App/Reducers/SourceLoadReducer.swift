@@ -115,9 +115,22 @@ func reduceSourceResult(
 
     var effects: [Effect] = []
     if case .loaded(let fragment) = result {
+        if s.selection == id { moveCodePaneIntoSource(&s, lineCount: fragment.lines.count) }
         effects.append(.highlight(id))
         if isNewlyDisplayed { effects.append(.syntaxPrePass(fragment)) }
     }
     if let tick = armTickIfNeeded(s) { effects.append(tick) }
     return (s, effects)
+}
+
+/// Moves the code pane back when the displayed source has got shorter than its
+/// position (issue #41). The cursor goes to the last line and the text above it
+/// shows, because the last line alone is often empty. A position inside the new
+/// text stays.
+private func moveCodePaneIntoSource(_ s: inout AppState, lineCount: Int) {
+    let lastLine = max(0, lineCount - 1)
+    s.codePane.cursorLine = min(s.codePane.cursorLine, lastLine)
+    if s.codePane.scrollOffset > lastLine {
+        s.codePane.scrollOffset = max(0, lastLine - halfPageSize)
+    }
 }

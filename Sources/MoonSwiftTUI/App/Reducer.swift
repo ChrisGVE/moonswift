@@ -2564,7 +2564,7 @@ private func yankFocusedLine(from s: AppState) -> String? {
 // MARK: - Scroll constants
 
 /// Half-page scroll size (approximate; renderer clips to content bounds).
-private let halfPageSize = 10
+let halfPageSize = 10
 
 /// Full-page scroll size (approximate; renderer clips to content bounds).
 private let fullPageSize = 20

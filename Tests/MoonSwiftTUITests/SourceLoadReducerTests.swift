@@ -171,4 +171,55 @@ struct SourceLoadReducerTests {
         let (_, effects) = reduce(s, .tick)
         #expect(!startsTick(effects))
     }
+
+    // MARK: Code pane position (issue #41)
+
+    /// A state in which `id` is displayed with 40 lines, scrolled to line 30.
+    private func scrolled(_ state: AppState, _ id: SourceID) -> AppState {
+        var s = reduce(state, .sourceLoaded(id: id, fragment: numbered(id, lines: 40))).0
+        s.focus = .pane(.codePane)
+        for key in ":30".unicodeScalars { s = reduce(s, .key(.char(key), modifiers: [])).0 }
+        return reduce(s, .key(.enter, modifiers: [])).0
+    }
+
+    private func numbered(_ id: SourceID, lines: Int) -> LuaSourceFragment {
+        let code = (1...lines).map { "print(\($0))\n" }.joined()
+        return LuaSourceFragment(code: code, provenance: fragment(id).provenance)
+    }
+
+    /// The state after `<C-r>` with `lines` lines in the file, in a project or in
+    /// quick-file mode. No key follows the reload.
+    private func reloaded(quickFile: Bool, lines: Int) -> AppState {
+        if quickFile {
+            let start = AppState(launch: .quickFile(URL(fileURLWithPath: "/project/\(last.path)")))
+            let s = reduce(
+                scrolled(reduce(start, .appStarted).0, last), .key(.char("r"), modifiers: .ctrl)
+            ).0
+            return reduce(s, .sourceLoaded(id: last, fragment: numbered(last, lines: lines))).0
+        }
+        let s = reduce(scrolled(started().0, first), .projectLoaded(project, diagnostics: [])).0
+        return reduce(s, .sourceLoaded(id: first, fragment: numbered(first, lines: lines))).0
+    }
+
+    @Test("A reload to a shorter file shows its text", arguments: [false, true], [1, 5, 25])
+    func shorterReloadShowsText(quickFile: Bool, lines: Int) {
+        let s = reloaded(quickFile: quickFile, lines: lines)
+        // `lines` lines of text and the empty one after the last line end.
+        #expect(s.codePane.cursorLine == lines)
+        #expect(s.codePane.scrollOffset < lines)
+    }
+
+    @Test("A reload to a file that still has the line keeps the position", arguments: [false, true], [30, 40])
+    func reloadKeepsPosition(quickFile: Bool, lines: Int) {
+        let s = reloaded(quickFile: quickFile, lines: lines)
+        #expect(s.codePane.cursorLine == 29)
+        #expect(s.codePane.scrollOffset == 29)
+    }
+
+    @Test("A source that arrives for another row does not move the code pane")
+    func otherSourceKeepsPosition() {
+        let s = scrolled(started().0, first)
+        let next = reduce(s, .sourceLoaded(id: last, fragment: numbered(last, lines: 1))).0
+        #expect(next.codePane.scrollOffset == 29)
+    }
 }

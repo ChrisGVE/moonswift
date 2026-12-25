@@ -212,6 +212,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A malformed pattern in a luacheck comment, such as `-- luacheck: ignore %`, is
   reported as finding 021 and the rest of the script is linted. It used to turn
   lint off until `mswift` was restarted (#40).
+- `<C-r>` on a file that got shorter shows its text. The code pane used to stay
+  below the last line and look empty until the next key (#41).
 - The released program starts. Version 0.1.0 crashed at launch on every machine
   but the one that built it, because the archive lacked the folder with the lint
   sources. The archive has it now, and if it is missing only lint is unavailable
