@@ -217,25 +217,51 @@ struct AppDriverEditorHandshakeTests {
     @Test("pump continues posting events after unpark")
     func pumpPostsEventsAfterUnpark() {
         let channel = EventChannel()
-        // Source yields one event then idles — enough to confirm posting resumes.
-        let source = ScriptedEventSource([.key(.char("j"), modifiers: [])])
+        // The event becomes available only once the pump is parked: the pump polls
+        // from the moment it exists, so it could post an earlier one before parking.
+        let source = GatedEventSource(.key(.char("j"), modifiers: []))
         let tick = TickSource(channel: channel)
         let pump = EventPump(source: source, channel: channel)
 
-        // Park, wait briefly (no events can arrive), then unpark.
         pump.parkAndWait()
+        source.open()
+        // Longer than one poll: an unparked pump would post the event.
+        Thread.sleep(forTimeInterval: 0.2)
         let preUnparkCount = channel.drainAll().count
 
         pump.unparkAfterResume()
 
-        // After unpark, give the pump time to post the scripted event.
-        Thread.sleep(forTimeInterval: 0.4)
+        var postUnparkCount = 0
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while postUnparkCount == 0, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+            postUnparkCount = channel.drainAll().count
+        }
         pump.stop()
         tick.stop()
 
-        let postUnparkCount = channel.drainAll().count
         #expect(preUnparkCount == 0, "No events posted while parked")
         #expect(postUnparkCount >= 1, "At least one event posted after unpark")
+    }
+}
+
+/// Yields one event, but only after `open()`.
+private final class GatedEventSource: EventSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private let gated: Event
+    private var pending: Event?
+
+    init(_ event: Event) { gated = event }
+
+    func open() { lock.withLock { pending = gated } }
+
+    func next(timeout: Duration) throws -> Event? {
+        let event = lock.withLock {
+            defer { pending = nil }
+            return pending
+        }
+        if event == nil { Thread.sleep(forTimeInterval: 0.01) }
+        return event
     }
 }
 
