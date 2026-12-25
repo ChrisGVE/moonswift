@@ -31,8 +31,7 @@ extension AppState {
 /// as on a project reload; the pane sizes and the selection stay.
 func reduceQuickFileReload(_ s: AppState) -> (AppState, [Effect]) {
     var s = s
-    s.sources = [:]
-    s.navigatorOrder = []
+    dropSourcesForReload(&s)
     beginSourceLoading(&s, entries: s.sourceEntries)
     s.bottomPane.luacheckDiagnostics = []
     s.bottomPane.prePassDiagnostic = nil

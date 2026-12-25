@@ -28,8 +28,7 @@ func beginSourceLoading(_ s: inout AppState, entries: [SourceEntry]) {
 /// when the project still has it.
 func relistSources(_ s: inout AppState) {
     guard case .loaded(let file, _) = s.project else { return }
-    s.sources = [:]
-    s.navigatorOrder = []
+    dropSourcesForReload(&s)
     beginSourceLoading(&s, entries: file.sources)
 
     if let selection = s.selection, let index = s.navigatorOrder.firstIndex(of: selection) {
@@ -40,6 +39,16 @@ func relistSources(_ s: inout AppState) {
         s.navigator.selectedIndex = min(
             s.navigator.selectedIndex, max(0, s.navigatorOrder.count - 1))
     }
+}
+
+/// Drops every listed source before a reload lists them again. The code pane
+/// remembers how long the displayed text was.
+func dropSourcesForReload(_ s: inout AppState) {
+    if let id = s.selection, case .loaded(let fragment) = s.sources[id] {
+        s.codePane.lineCountBeforeReload = fragment.lines.count
+    }
+    s.sources = [:]
+    s.navigatorOrder = []
 }
 
 /// Swaps the loading rows of one entry for the sources it really holds.
@@ -98,6 +107,10 @@ func reduceSourceResult(
     var s = s
     var wasLoading = false
     if case .loading = s.sources[id] { wasLoading = true }
+    // A save reloads one source in place, without dropping it first.
+    if s.selection == id, case .loaded(let old) = s.sources[id] {
+        s.codePane.lineCountBeforeReload = old.lines.count
+    }
 
     s.sources[id] = result
     if !s.navigatorOrder.contains(id) {
@@ -126,11 +139,14 @@ func reduceSourceResult(
 /// Moves the code pane back when the displayed source has got shorter than its
 /// position (issue #41). The cursor goes to the last line and the text above it
 /// shows, because the last line alone is often empty. A position inside the new
-/// text stays.
+/// text stays, and so does the last line of a text that did not get shorter:
+/// `G` puts the pane there.
 private func moveCodePaneIntoSource(_ s: inout AppState, lineCount: Int) {
     let lastLine = max(0, lineCount - 1)
+    let gotShorter = s.codePane.lineCountBeforeReload.map { lineCount < $0 } ?? false
+    s.codePane.lineCountBeforeReload = nil
     s.codePane.cursorLine = min(s.codePane.cursorLine, lastLine)
-    if s.codePane.scrollOffset > lastLine {
+    if s.codePane.scrollOffset > lastLine || (gotShorter && s.codePane.scrollOffset == lastLine) {
         s.codePane.scrollOffset = max(0, lastLine - halfPageSize)
     }
 }

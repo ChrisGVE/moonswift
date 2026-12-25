@@ -174,9 +174,9 @@ struct SourceLoadReducerTests {
 
     // MARK: Code pane position (issue #41)
 
-    /// A state in which `id` is displayed with 40 lines, scrolled to line 30.
-    private func scrolled(_ state: AppState, _ id: SourceID) -> AppState {
-        var s = reduce(state, .sourceLoaded(id: id, fragment: numbered(id, lines: 40))).0
+    /// A state in which `id` is displayed with `lines` lines, scrolled to line 30.
+    private func scrolled(_ state: AppState, _ id: SourceID, lines: Int = 40) -> AppState {
+        var s = reduce(state, .sourceLoaded(id: id, fragment: numbered(id, lines: lines))).0
         s.focus = .pane(.codePane)
         for key in ":30".unicodeScalars { s = reduce(s, .key(.char(key), modifiers: [])).0 }
         return reduce(s, .key(.enter, modifiers: [])).0
@@ -201,7 +201,7 @@ struct SourceLoadReducerTests {
         return reduce(s, .sourceLoaded(id: first, fragment: numbered(first, lines: lines))).0
     }
 
-    @Test("A reload to a shorter file shows its text", arguments: [false, true], [1, 5, 25])
+    @Test("A reload to a shorter file shows its text", arguments: [false, true], [1, 5, 25, 29])
     func shorterReloadShowsText(quickFile: Bool, lines: Int) {
         let s = reloaded(quickFile: quickFile, lines: lines)
         // `lines` lines of text and the empty one after the last line end.
@@ -214,6 +214,18 @@ struct SourceLoadReducerTests {
         let s = reloaded(quickFile: quickFile, lines: lines)
         #expect(s.codePane.cursorLine == 29)
         #expect(s.codePane.scrollOffset == 29)
+    }
+
+    @Test("A reload of the same text keeps the pane on the empty last line, where G puts it")
+    func reloadKeepsLastLine() {
+        let loaded = AppEvent.sourceLoaded(id: first, fragment: numbered(first, lines: 29))
+        let shown = scrolled(started().0, first, lines: 29)
+        let s = reduce(reduce(shown, .projectLoaded(project, diagnostics: [])).0, loaded).0
+        #expect(s.codePane.scrollOffset == 29)
+        // A save reloads the source in place.
+        #expect(reduce(s, loaded).0.codePane.scrollOffset == 29)
+        let shorter = AppEvent.sourceLoaded(id: first, fragment: numbered(first, lines: 28))
+        #expect(reduce(s, shorter).0.codePane.scrollOffset < 28)
     }
 
     @Test("A source that arrives for another row does not move the code pane")

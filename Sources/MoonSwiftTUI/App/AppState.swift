@@ -262,6 +262,10 @@ public struct CodePaneState: Sendable, Equatable {
     /// Reset to `nil` whenever the active source changes so navigation restarts
     /// from the cursor position rather than an out-of-bounds index.
     public var diagnosticIndex: Int?
+    /// The number of lines the displayed source had before a reload dropped it;
+    /// `nil` when no reload is under way. Tells a text that got shorter from one
+    /// that did not change (`moveCodePaneIntoSource`).
+    var lineCountBeforeReload: Int?
 
     public init(
         scrollOffset: Int = 0,

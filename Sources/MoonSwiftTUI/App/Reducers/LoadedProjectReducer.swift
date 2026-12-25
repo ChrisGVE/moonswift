@@ -22,8 +22,7 @@ func updateLoadedProject(_ s: inout AppState, _ change: (ProjectFile) -> Project
 /// Replaces everything that came from the previous project file with the content
 /// of `file`, whose sources are listed again as loading.
 func resetForReloadedProject(_ s: inout AppState, file: ProjectFile) {
-    s.sources = [:]
-    s.navigatorOrder = []
+    dropSourcesForReload(&s)
     s.selection = nil
     beginSourceLoading(&s, entries: file.sources)
     // F5.4: the live mock values belong to the previous run; the next run fills
