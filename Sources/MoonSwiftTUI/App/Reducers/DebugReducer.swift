@@ -114,9 +114,8 @@ func tryDebugRun(_ s: AppState) -> (AppState, [Effect]) {
         return disabledTransient(s, text: "A run is already in progress.")
     }
 
-    // Precondition (b'): a debug run is launched but not yet paused (CR-002). The
-    // session has no ID yet, so there is nothing to restart-confirm against —
-    // decline until the first pause arrives (or the run finishes).
+    // Precondition (b'): a debug run is launched but not yet paused (CR-002).
+    // Decline until the first pause arrives or the run finishes; `x` stops it.
     if s.debugLaunchPending {
         return disabledTransient(s, text: "A debug run is already starting.")
     }
@@ -162,9 +161,8 @@ func reduceDebugRestartKey(
         if let activeID = s.activeDebugSessionID {
             effects.append(.stopDebug(activeID))
         }
-        s.activeDebugSessionID = nil
-        s.currentDebugSnapshot = nil
         s.debugRestartPending = false
+        s.transient = nil
 
         let (newState, launchEffects) = launchDebugRun(s, fragment: fragment, sourceID: sid)
         effects += launchEffects
@@ -186,6 +184,8 @@ func reduceDebugRestartKey(
 /// (auto-shows per ux-spec §6.1), and rebuilds gutter marks to show `▶`/`●`
 /// on the paused line.
 func reduceDebugPaused(_ s: AppState, snapshot: DebugSnapshot) -> (AppState, [Effect]) {
+    // A session that was stopped or replaced may have posted this just before.
+    guard s.activeDebugSessionID == snapshot.sessionID else { return (s, []) }
     var s = s
 
     // F6.3 inspection-state transition (DebugInspectionReducer.swift, §4.1).
@@ -217,7 +217,8 @@ func reduceDebugPaused(_ s: AppState, snapshot: DebugSnapshot) -> (AppState, [Ef
     return (s, [armDebugTickIfNeeded(s)].compactMap { $0 })
 }
 
-/// Handle `AppEvent.debugFinished` — clear the active debug session.
+/// Handle `AppEvent.debugFinished` — clear the active debug session and show how
+/// the run ended.
 func reduceDebugFinished(
     _ s: AppState,
     sessionID: DebugSessionID,
@@ -225,55 +226,32 @@ func reduceDebugFinished(
 ) -> (AppState, [Effect]) {
     var s = s
 
-    // A finished run ends any pending launch (incl. a run that completed without
-    // ever pausing, where `activeDebugSessionID` is still nil). Cleared before the
-    // stale-ID guard; the FIFO event loop guarantees this finish is processed
-    // before any subsequent `<C-g>`, so it never clears a newer launch (CR-002).
-    let neverPaused = s.debugLaunchPending
-    s.debugLaunchPending = false
-
-    // An error before the first pause has no session to clear. Without the switch
-    // to the Output tab, the Debug tab would only say "No debug session." (#42).
-    if neverPaused, case .error(let diag, let traceback) = outcome {
-        s.bottomPane.activeTab = .output
-        appendDebugError(&s, diag: diag, traceback: traceback)
-        return (s, [])
-    }
-
-    // Only clear the rest if this event matches the active session (stale = no-op).
+    // The finish of a session that was stopped or replaced changes nothing.
     guard s.activeDebugSessionID == sessionID else { return (s, []) }
 
     s.activeDebugSessionID = nil
+    s.debugLaunchPending = false
     s.currentDebugSnapshot = nil
     s.debugRestartPending = false
     clearDebugInspectionState(&s)
 
-    // Rebuild gutter marks: remove the `▶`/`●` paused marker.
-    if let sid = s.selection {
-        let bps = s.breakpoints[sid] ?? []
-        s.codePane.gutterMarks = debugGutterMarks(
-            diagnosticMarks: gutterMarks(from: s.bottomPane.diagnostics),
-            breakpoints: bps,
-            pausedLine: nil
-        )
-    }
+    removePausedMark(&s)
 
-    // F6.4: a debug-run error surfaces in the Output tab (the Debug tab clears on
-    // finish), mirroring the plain-run error path — the footer plus the structured
-    // traceback frames (newest first). Also logged for post-mortem diagnosis.
-    if case .error(let diag, let traceback) = outcome {
-        appendDebugError(&s, diag: diag, traceback: traceback)
+    if case .cancelled = outcome {
+        // `x` ends the session before this event arrives, so this is the pause
+        // watchdog (ux-spec §7.2, SEC-01).
+        s.transient = TransientMessage(text: "Session stopped.")
+    } else {
+        // The result goes to the Output tab, as for a plain run. The Debug tab
+        // would only say "No debug session." now (#42).
+        if case .error(let diag, _) = outcome {
+            Logger.shared.error("Debug run error: \(diag.message)")
+        }
+        appendRunResult(&s, RunOutcome(outcome))
+        if s.bottomPane.activeTab == .debug { s.bottomPane.activeTab = .output }
     }
 
     return (s, [armDebugTickIfNeeded(s)].compactMap { $0 })
-}
-
-/// Writes the error of a debug run to the Output tab and the log.
-private func appendDebugError(_ s: inout AppState, diag: Diagnostic, traceback: String?) {
-    Logger.shared.error("Debug run error: \(diag.message)")
-    let lines = tracebackLines(traceback)
-    s.bottomPane.appendOutputLines([buildRunFooter(outcome: .error(diag, traceback: lines))])
-    if !lines.isEmpty { s.bottomPane.appendOutputLines(lines) }
 }
 
 /// Handle `AppEvent.debugResumed` — VM resumed after a step or continue command.
@@ -336,6 +314,16 @@ func debugGutterMarks(
 
 // MARK: - Private helpers
 
+/// Rebuilds the gutter marks without the `▶`/`●` marker of a pause.
+private func removePausedMark(_ s: inout AppState) {
+    guard let sid = s.selection else { return }
+    s.codePane.gutterMarks = debugGutterMarks(
+        diagnosticMarks: gutterMarks(from: s.bottomPane.diagnostics),
+        breakpoints: s.breakpoints[sid] ?? [],
+        pausedLine: nil
+    )
+}
+
 /// Launch a debug run for `fragment` using the current breakpoints for `sourceID`.
 ///
 /// Translates fragment-relative breakpoints to engine-line numbers via
@@ -353,16 +341,18 @@ private func launchDebugRun(
 
     // Auto-show Debug tab (ux-spec §7.2).
     s.bottomPane.activeTab = .debug
-    // Mark the launch in flight until the first pause sets `activeDebugSessionID`,
-    // so a second `<C-g>` or a plain `r` cannot race the gate (CR-001/CR-002).
+    // The session is active from here on, so `x` can stop it before its first
+    // pause (#43) and a late event of an earlier session is told apart by its ID.
+    let sessionID = DebugSessionID()
+    s.activeDebugSessionID = sessionID
     s.debugLaunchPending = true
+    s.currentDebugSnapshot = nil
+    clearDebugInspectionState(&s)
+    // A restart leaves the marker of the replaced session's pause behind.
+    removePausedMark(&s)
 
-    let effects: [Effect] = [
-        .debugRun(fragment, breakpoints: bps),
-        // Launch in flight: poll on the debug cadence until the first pause.
-        armDebugTickIfNeeded(s) ?? .startTick(interval: TickInterval.debugPoll),
-    ]
-    return (s, effects)
+    let launch = Effect.debugRun(sessionID, fragment, breakpoints: bps)
+    return (s, [launch] + [armDebugTickIfNeeded(s)].compactMap { $0 })
 }
 
 /// Returns a tick effect if needed, accounting for debug-session activity.

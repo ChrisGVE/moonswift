@@ -63,6 +63,7 @@ private final class SpySessionEngine: SessionEngineProtocol, @unchecked Sendable
 
     func runForDebug(
         _ fragment: LuaSourceFragment,
+        id: DebugSessionID,
         breakpoints: Set<Int>,
         onPause: @escaping @Sendable (DebugSnapshot) -> Void,
         onResumed: @escaping @Sendable (DebugSessionID) -> Void
@@ -151,7 +152,8 @@ struct DriverDebugWiringTests {
             tickSource: TickSource(channel: channel), seed: seed, sessionEngine: engine)
 
         // No plain run came before.
-        driver.executeDebugRun(wiringFragment("local x = answer(1)\nlocal y = 2\nreturn y"), breakpoints: [2])
+        driver.executeDebugRun(
+            DebugSessionID(), wiringFragment("local x = answer(1)\nlocal y = 2\nreturn y"), breakpoints: [2])
 
         guard case .debugPaused(let snapshot) = try #require(collectEvents(from: channel, count: 1).first)
         else {
@@ -167,13 +169,39 @@ struct DriverDebugWiringTests {
         #expect(finished)
     }
 
+    @Test("A stop right after the launch ends a looping run, and a new run starts (issue #43)")
+    func stopRightAfterLaunch() {
+        let channel = EventChannel()
+        let driver = AppDriver(
+            channel: channel, pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel), seed: AppState(),
+            sessionEngine: SessionEngine(onOutput: { _ in }))
+        let stopped = DebugSessionID()
+        let next = DebugSessionID()
+
+        // The engine has not registered the session yet.
+        driver.executeDebugRun(stopped, wiringFragment("while true do end"), breakpoints: [])
+        driver.executeSendDebugCommand(stopped, .stop)
+        driver.executeDebugRun(next, wiringFragment("value = 5 return value"), breakpoints: [])
+
+        // Each run posts its end and then the live state.
+        let events = collectEvents(from: channel, count: 4, timeout: 60)
+        #expect(events.contains { if case .debugFinished(stopped, .cancelled) = $0 { true } else { false } })
+        #expect(events.contains { if case .debugFinished(next, .done(value: "5", _)) = $0 { true } else { false } })
+        guard case .mockLiveStateReady(let live)? = events.last else {
+            Issue.record("no live state after the debug run")
+            return
+        }
+        #expect(live.userGlobals.map(\.name) == ["value"])
+    }
+
     @Test("executeDebugRun calls runForDebug and posts paused → resumed → finished")
     func debugRunPipeline() {
         let channel = EventChannel()
         let engine = SpySessionEngine(deliverPause: true)
         let driver = makeDriver(engine: engine, channel: channel)
 
-        driver.executeDebugRun(wiringFragment("return 1"), breakpoints: [2])
+        driver.executeDebugRun(engine.fixedSessionID, wiringFragment("return 1"), breakpoints: [2])
 
         let events = collectEvents(from: channel, count: 3)
         #expect(engine.state.withLock { $0.runForDebugCode } == "return 1")

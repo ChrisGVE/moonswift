@@ -101,6 +101,9 @@ public final class SessionEngine: SessionEngineProtocol {
     /// `nonisolated(unsafe)` because `cancelLock` IS the synchronisation.
     private let cancelLock = NSLock()
     nonisolated(unsafe) private var cancellableEngine: LuaEngine?
+    /// The same handle for the debug run in progress, with its session. Set and
+    /// cleared only in `runForDebugOnQueue`, under `cancelLock`.
+    nonisolated(unsafe) private var debugRun: (id: DebugSessionID, engine: LuaEngine)?
 
     // MARK: - RunState atomic
 
@@ -256,6 +259,7 @@ public final class SessionEngine: SessionEngineProtocol {
 
     public func runForDebug(
         _ fragment: LuaSourceFragment,
+        id: DebugSessionID = DebugSessionID(),
         breakpoints: Set<Int>,
         onPause: @escaping @Sendable (DebugSnapshot) -> Void,
         // Defaulted on the concrete engine so tests that do not exercise the
@@ -266,8 +270,10 @@ public final class SessionEngine: SessionEngineProtocol {
     ) async -> (DebugSessionID, CoreRunOutcome) {
         // The DebugSession (mailbox owner) is created up front so its id can be
         // returned and command delivery can address it before the VM thread starts.
-        let session = DebugSession(breakpoints: breakpoints)
+        let session = DebugSession(id: id, breakpoints: breakpoints)
         registerSession(session)
+        // A stop that came before the line above found no session to stop.
+        if Task.isCancelled { session.deliver(.stop) }
 
         let outcome = await withCheckedContinuation { (continuation: CheckedContinuation<CoreRunOutcome, Never>) in
             queue.async { [weak self] in
@@ -299,7 +305,20 @@ public final class SessionEngine: SessionEngineProtocol {
     // MARK: - SessionEngineProtocol: command delivery (nonisolated)
 
     public func sendDebugCommand(_ id: DebugSessionID, _ command: LuaDebugCommand) {
-        liveSession(id)?.deliver(command)
+        guard let session = liveSession(id) else { return }
+        if command == .stop { stop(session) } else { session.deliver(command) }
+    }
+
+    /// Ends `session` whether it is paused, running or not started yet.
+    ///
+    /// The mailbox wakes a paused VM only. A running one is cancelled in the
+    /// engine, whose hook also reaches code that the debug handler does not see
+    /// while stepping over it (#43).
+    private func stop(_ session: DebugSession) {
+        session.deliver(.stop)
+        cancelLock.withLock {
+            if let run = debugRun, run.id == session.id { run.engine.requestCancellation() }
+        }
     }
 
     public func requestPause(_ id: DebugSessionID) {
@@ -392,7 +411,7 @@ public final class SessionEngine: SessionEngineProtocol {
         // watchdog. Delivering `.stop` goes direct-to-mailbox (nonisolated, not
         // via the queue), so the parked `runForDebug` returns and frees the queue.
         let live = registryLock.withLock { Array(sessions.values) }
-        for session in live { session.deliver(.stop) }
+        for session in live { stop(session) }
 
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async { [weak self] in
@@ -457,15 +476,22 @@ public final class SessionEngine: SessionEngineProtocol {
             onResumed: onResumed
         )
         engine.setDebugHandler(handler)
+        cancelLock.withLock { debugRun = (session.id, engine) }
         defer {
+            // The engine lives on for `invokeLuaCall`, which must not see the
+            // cancellation of this run.
+            cancelLock.withLock {
+                debugRun = nil
+                engine.resetCancellation()
+            }
             engine.setDebugHandler(nil)
             setRunState(.idle)
         }
+        // Checked after `debugRun` is set: a stop before this line is seen here, a
+        // later one cancels the engine.
+        if session.isStopped { return .cancelled }
 
         setRunState(.running)
-        #if MOONSWIFT_LUASWIFT_22
-            engine.resetCancellation()
-        #endif
 
         let start = ContinuousClock.now
         let result: LuaValue

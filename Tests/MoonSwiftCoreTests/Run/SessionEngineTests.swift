@@ -272,6 +272,54 @@ struct SessionEngineDebugOwnershipTests {
         await engine.endSession()
     }
 
+    @Test(
+        "stop ends a run that is not paused, and the engine stays usable (issue #43)",
+        arguments: [
+            "print('go') while true do end",
+            // A script that catches the cancellation does not escape it.
+            "print('go') while true do pcall(function() while true do end end) end",
+        ])
+    func stopWhileRunning(code: String) async throws {
+        let (output, line) = AsyncStream.makeStream(of: String.self)
+        let engine = SessionEngine(onOutput: { line.yield($0) })
+        try await engine.startSession(config: RunConfig(), mocks: .empty)
+        let id = DebugSessionID()
+        async let run = engine.runForDebug(fragment(code), id: id, breakpoints: [], onPause: { _ in })
+        var lines = output.makeAsyncIterator()
+        #expect(await lines.next() == "go")
+
+        engine.sendDebugCommand(id, .stop)
+
+        guard case .cancelled = await run.1 else {
+            Issue.record("expected .cancelled")
+            return
+        }
+        #expect(try await engine.invokeLuaCall("1 + 1") == .number(2))
+        await engine.endSession()
+    }
+
+    @Test("stop ends a loop inside a function that is stepped over (issue #43)")
+    func stopWhileSteppingOver() async throws {
+        let (output, line) = AsyncStream.makeStream(of: String.self)
+        let engine = SessionEngine(onOutput: { line.yield($0) })
+        try await engine.startSession(config: RunConfig(), mocks: .empty)
+        let id = DebugSessionID()
+        let code = "local function f()\nprint('go')\nwhile true do end\nend\nf()"
+        async let run = engine.runForDebug(
+            fragment(code), id: id, breakpoints: [5],
+            onPause: { _ in engine.sendDebugCommand(id, .stepOver) })
+        var lines = output.makeAsyncIterator()
+        #expect(await lines.next() == "go")
+
+        engine.sendDebugCommand(id, .stop)
+
+        guard case .cancelled = await run.1 else {
+            Issue.record("expected .cancelled")
+            return
+        }
+        await engine.endSession()
+    }
+
     @Test("command delivery to a stale / unknown id is a silent no-op")
     func staleCommandNoOp() async throws {
         let engine = makeEngine()

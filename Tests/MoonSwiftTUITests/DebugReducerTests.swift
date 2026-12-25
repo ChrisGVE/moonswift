@@ -171,6 +171,27 @@ struct DebugRunPreconditionTests {
         #expect(next.bottomPane.activeTab == .debug, "debug tab shown on launch")
         #expect(next.debugLaunchPending, "launch is marked pending until the first pause (CR-002)")
     }
+
+    @Test("x stops a debug run that has not paused yet, and r works again (issue #43)")
+    func stopBeforeFirstPause() throws {
+        let launched = reduce(stateWithCode().0, .key(.char("g"), modifiers: .ctrl)).0
+        let id = try #require(launched.activeDebugSessionID)
+        let (stopped, effects) = reduce(launched, .key(.char("x"), modifiers: []))
+        #expect(
+            effects.contains {
+                if case .sendDebugCommand(id, .stop) = $0 { true } else { false }
+            })
+        #expect(stopped.transient?.text == "Session stopped.")
+
+        // A pause posted just before the stop does not bring the session back.
+        let late = reduce(stopped, .debugPaused(makeSnapshot(sessionID: id))).0
+        #expect(late.activeDebugSessionID == nil)
+        #expect(late.currentDebugSnapshot == nil)
+        guard case .running = reduce(late, .key(.char("r"), modifiers: [])).0.runState else {
+            Issue.record("r must start a run after the stop")
+            return
+        }
+    }
 }
 
 // MARK: - Debug-session lifecycle guards (CR-001 / CR-002)
@@ -221,25 +242,25 @@ struct DebugLifecycleGuardTests {
     }
 
     /// CR-002: a finished run clears the pending flag even when it never paused
-    /// (the finish arrives with no matching active session ID).
     @Test("debugFinished clears debugLaunchPending for a never-paused run")
     func debugFinishedClearsPendingNeverPaused() {
         var (state, _) = stateWithCode()
+        let id = DebugSessionID()
+        state.activeDebugSessionID = id
         state.debugLaunchPending = true
-        // activeDebugSessionID stays nil — the run finished before any pause.
-        let (next, _) = reduce(state, .debugFinished(DebugSessionID(), .done(value: nil, duration: .zero)))
+        let (next, _) = reduce(state, .debugFinished(id, .done(value: nil, duration: .zero)))
         #expect(!next.debugLaunchPending, "a finished run must clear the pending launch flag")
     }
 
-    /// The first pause resolves the pending launch into a real session ID.
-    @Test("first pause clears debugLaunchPending and sets the session ID")
+    @Test("first pause clears debugLaunchPending")
     func firstPauseClearsPending() {
         var (state, _) = stateWithCode()
         state.debugLaunchPending = true
         let snap = makeSnapshot()
+        state.activeDebugSessionID = snap.sessionID
         let (next, _) = reduce(state, .debugPaused(snap))
         #expect(!next.debugLaunchPending, "pending cleared on first pause")
-        #expect(next.activeDebugSessionID == snap.sessionID, "session ID set from the pause snapshot")
+        #expect(next.activeDebugSessionID == snap.sessionID)
     }
 }
 
@@ -249,10 +270,12 @@ struct DebugLifecycleGuardTests {
 struct DebugRestartConfirmTests {
 
     @Test("y key during restart-pending tears down old session and relaunches")
-    func yKeyRestartsSession() {
+    func yKeyRestartsSession() throws {
         var (state, _) = stateWithCode()
         let oldID = DebugSessionID()
         state.activeDebugSessionID = oldID
+        state.currentDebugSnapshot = makeSnapshot(sessionID: oldID)
+        state.lastPauseSnapshot = state.currentDebugSnapshot
         state.debugRestartPending = true
 
         let (next, effects) = reduce(state, .key(.char("y"), modifiers: []))
@@ -267,6 +290,18 @@ struct DebugRestartConfirmTests {
         #expect(hasStop, "y should emit .stopDebug for old session")
         #expect(hasDebugRun, "y should emit .debugRun for new session")
         #expect(next.debugRestartPending == false)
+        #expect(next.lastPauseSnapshot == nil, "the new session shows nothing of the old pause")
+
+        // The old session ends after the launch: the new one stays guarded, and its
+        // error before the first pause still shows.
+        let newID = try #require(next.activeDebugSessionID)
+        #expect(newID != oldID)
+        let afterOld = reduce(next, .debugFinished(oldID, .cancelled)).0
+        #expect(afterOld.activeDebugSessionID == newID)
+        #expect(afterOld.debugLaunchPending)
+        let error = Diagnostic(severity: .error, line: 1, message: "early", source: .runtime)
+        let ended = reduce(afterOld, .debugFinished(newID, .error(error, traceback: nil))).0
+        #expect(ended.bottomPane.outputBuffer == ["error — early → jump to line 1"])
     }
 
     @Test("n key during restart-pending cancels without relaunching")
@@ -304,9 +339,10 @@ struct DebugEventTests {
     @Test("debugPaused stores snapshot, switches to debug tab, rebuilds gutter marks")
     func debugPausedStoresSnapshot() {
         var (state, id) = stateWithCode()
-        state.activeDebugSessionID = DebugSessionID()
+        let sid = DebugSessionID()
+        state.activeDebugSessionID = sid
         state.breakpoints[id] = [2]  // breakpoint at line 2 (1-based)
-        let snapshot = makeSnapshot(fragmentLine: 2)
+        let snapshot = makeSnapshot(sessionID: sid, fragmentLine: 2)
         let (next, _) = reduce(state, .debugPaused(snapshot))
 
         #expect(next.currentDebugSnapshot?.fragmentLine == 2)
@@ -318,8 +354,9 @@ struct DebugEventTests {
     @Test("debugPaused without breakpoint marks pause line as .debugPaused")
     func debugPausedNoBP() {
         var (state, _) = stateWithCode()
-        state.activeDebugSessionID = DebugSessionID()
-        let snapshot = makeSnapshot(fragmentLine: 1)
+        let sid = DebugSessionID()
+        state.activeDebugSessionID = sid
+        let snapshot = makeSnapshot(sessionID: sid, fragmentLine: 1)
         let (next, _) = reduce(state, .debugPaused(snapshot))
 
         // Line 1 (0-based key 0): no breakpoint → .debugPaused.

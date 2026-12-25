@@ -87,7 +87,9 @@ public protocol SessionEngineProtocol: Sendable {
     /// `.running` for the body, `.idle` after.
     func sessionRun(_ fragment: LuaSourceFragment) async -> CoreRunOutcome
 
-    /// Run `fragment` for debugging, publishing each pause via `onPause`.
+    /// Run `fragment` for debugging as session `id`, publishing each pause via
+    /// `onPause`. The caller chooses the id, so it can stop the session before the
+    /// first pause. A Task that is already cancelled does not run the fragment.
     ///
     /// Establishes a `DebugSession` (owning the live `DebugCommandMailbox`),
     /// returns its opaque `DebugSessionID` and the final outcome. The actual
@@ -101,13 +103,14 @@ public protocol SessionEngineProtocol: Sendable {
     /// without bridging the id through a shared mutable box from `onPause`.
     func runForDebug(
         _ fragment: LuaSourceFragment,
+        id: DebugSessionID,
         breakpoints: Set<Int>,
         onPause: @escaping @Sendable (DebugSnapshot) -> Void,
         onResumed: @escaping @Sendable (DebugSessionID) -> Void
     ) async -> (DebugSessionID, CoreRunOutcome)
 
     /// Deliver a debug command to the live session addressed by `id`. Stale id
-    /// → silent no-op (ARCH-06).
+    /// → silent no-op (ARCH-06). `.stop` also ends a session that is not paused.
     nonisolated func sendDebugCommand(_ id: DebugSessionID, _ command: LuaDebugCommand)
 
     /// Arm a pause request on the live session addressed by `id` (ARCH-05).

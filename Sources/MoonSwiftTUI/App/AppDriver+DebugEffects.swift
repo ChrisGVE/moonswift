@@ -35,30 +35,36 @@ extension AppDriver {
 
     // MARK: Effect.debugRun
 
-    /// Execute `Effect.debugRun(fragment, breakpoints:)`.
+    /// Execute `Effect.debugRun(id, fragment, breakpoints:)`.
     ///
     /// Starts a fresh session with the current mocks and run settings, as a plain
-    /// run does (`executeSessionRun`), then launches `runForDebug`, both on a
-    /// background Task. The `onPause` closure is
+    /// run does (`executeSessionRun`), then launches `runForDebug` as session `id`,
+    /// both on a background Task. The `onPause` closure is
     /// called on the VM thread (or whichever thread `DebugHookAdapter` parks on);
     /// it posts `AppEvent.debugPaused` via the `EventChannel`. After `runForDebug`
-    /// returns, the Task posts `AppEvent.debugFinished`.
+    /// returns, the Task posts `AppEvent.debugFinished` and the live state for the
+    /// Mock Environment.
     ///
     /// The session engine is captured as `sessionEngine` (a stored property on
     /// `AppDriver`). If no session engine is injected (skeleton/test mode) this
     /// method posts a synthetic `debugFinished(.cancelled)` immediately.
-    func executeDebugRun(_ fragment: LuaSourceFragment, breakpoints: Set<Int>) {
+    func executeDebugRun(
+        _ id: DebugSessionID, _ fragment: LuaSourceFragment, breakpoints: Set<Int>
+    ) {
         guard let engine = sessionEngine else {
             // Skeleton: post a synthetic finish immediately so the reducer can
             // clear any pending state without hanging.
-            let placeholderID = DebugSessionID()
-            channel.post(.debugFinished(placeholderID, .cancelled))
+            channel.post(.debugFinished(id, .cancelled))
             return
         }
 
         let config = state.project.file?.run ?? RunConfig()
         let mocks = state.mockStore
-        Task { [channel] in
+        let previous = debugRun?.task
+        let task = Task { [channel] in
+            // A run that was stopped or replaced may still be ending. Its session
+            // calls must not mix with the ones below.
+            await previous?.value
             await engine.endSession()
             do {
                 try await engine.startSession(config: config, mocks: mocks)
@@ -67,11 +73,12 @@ extension AppDriver {
                     severity: .error, line: 0,
                     message: "Failed to start session: \(error.localizedDescription)",
                     source: .runtime)
-                channel.post(.debugFinished(DebugSessionID(), .error(diag, traceback: nil)))
+                channel.post(.debugFinished(id, .error(diag, traceback: nil)))
                 return
             }
-            let (sessionID, outcome) = await engine.runForDebug(
+            let (_, outcome) = await engine.runForDebug(
                 fragment,
+                id: id,
                 breakpoints: breakpoints,
                 onPause: { snapshot in
                     channel.post(.debugPaused(snapshot))
@@ -84,21 +91,17 @@ extension AppDriver {
                     channel.post(.debugResumed(id))
                 }
             )
-            channel.post(.debugFinished(sessionID, outcome))
+            channel.post(.debugFinished(id, outcome))
+            channel.post(.mockLiveStateReady(await engine.liveState()))
         }
+        debugRun = (id, task)
     }
 
     // MARK: Effect.stopDebug
 
-    /// Execute `Effect.stopDebug(sessionID)`.
-    ///
-    /// Delivers a `.stop` command to the live session via `sendDebugCommand`.
-    /// This is a nonisolated call — `sendDebugCommand` runs on the caller's
-    /// thread and resolves the session ID under the engine's NSLock-guarded
-    /// registry. A stale `id` (session already torn down) is a silent no-op
-    /// (ARCH-06), so no guard is needed here.
+    /// Execute `Effect.stopDebug(sessionID)`: the same as sending `.stop`.
     func executeStopDebug(_ sessionID: DebugSessionID) {
-        sessionEngine?.sendDebugCommand(sessionID, .stop)
+        executeSendDebugCommand(sessionID, .stop)
     }
 
     // MARK: Effect.sendDebugCommand
@@ -106,10 +109,15 @@ extension AppDriver {
     /// Execute `Effect.sendDebugCommand(sessionID, command)` — F6.2 stepping.
     ///
     /// Delivers a `.stepOver`, `.stepInto`, `.stepOut`, `.continueRun`, or
-    /// `.stop` command to the parked VM thread via the engine's nonisolated
+    /// `.stop` command to the VM thread via the engine's nonisolated
     /// `sendDebugCommand` path (PERF-11 — no async hop, no executor contention).
     /// Stale id → silent no-op (ARCH-06).
+    ///
+    /// A `.stop` also cancels the run's Task, and does so first: the engine does
+    /// not know the session until `runForDebug` registers it, and `runForDebug`
+    /// looks at the cancellation right after that. So a stop is never lost.
     func executeSendDebugCommand(_ sessionID: DebugSessionID, _ command: LuaDebugCommand) {
+        if command == .stop, let run = debugRun, run.id == sessionID { run.task.cancel() }
         sessionEngine?.sendDebugCommand(sessionID, command)
     }
 

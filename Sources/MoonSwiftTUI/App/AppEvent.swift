@@ -37,6 +37,25 @@ public enum RunOutcome: Sendable {
     case engineError(String)
 }
 
+extension RunOutcome {
+    /// The outcome the engine reported. The traceback becomes one entry per frame
+    /// line, newest frame first.
+    init(_ core: CoreRunOutcome) {
+        switch core {
+        case .done(let value, let duration):
+            self = .done(value: value, duration: duration)
+        case .error(let diag, let traceback):
+            self = .error(diag, traceback: tracebackLines(traceback))
+        case .cancelled:
+            self = .cancelled
+        case .limitExceeded(.instructions(let count)):
+            self = .limitExceeded(kind: .instructions(count: count))
+        case .limitExceeded(.wallClock(let durationMs)):
+            self = .limitExceeded(kind: .wallClock(durationMs: durationMs))
+        }
+    }
+}
+
 extension RunOutcome: Equatable {
     public static func == (lhs: RunOutcome, rhs: RunOutcome) -> Bool {
         switch (lhs, rhs) {

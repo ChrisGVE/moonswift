@@ -85,15 +85,38 @@ struct ErrorTracebackOutputTests {
         #expect(s.activeDebugSessionID == nil)
     }
 
-    @Test("An error before the first pause shows in the Output tab (issue #42)")
-    func debugFinishedBeforePauseShowsError() {
+    @Test(
+        "A debug run shows how it ended in the Output tab, paused before or not (issue #42)",
+        arguments: [false, true],
+        [
+            (
+                CoreRunOutcome.error(
+                    Diagnostic(severity: .error, line: 1, message: "early", source: .runtime), traceback: nil),
+                ["error — early → jump to line 1"]
+            ),
+            (.done(value: "42", duration: .milliseconds(7)), ["→ 42", "done — 7ms"]),
+            (.limitExceeded(kind: .instructions(count: 500)), ["instruction limit exceeded (500 instructions)"]),
+        ])
+    func debugFinishedShowsResult(pending: Bool, end: (outcome: CoreRunOutcome, lines: [String])) {
         var s = AppState()
-        s.debugLaunchPending = true
+        let id = DebugSessionID()
+        s.activeDebugSessionID = id
+        s.debugLaunchPending = pending
         s.bottomPane.activeTab = .debug
-        s = reduce(s, .debugFinished(DebugSessionID(), .error(diag("early", line: 1), traceback: nil))).0
-        #expect(s.bottomPane.outputBuffer == ["error — early → jump to line 1"])
+        s = reduce(s, .debugFinished(id, end.outcome)).0
+        #expect(s.bottomPane.outputBuffer == end.lines)
         #expect(s.bottomPane.activeTab == .output)
         #expect(!s.debugLaunchPending)
+    }
+
+    @Test("A session ended by the pause watchdog says so")
+    func debugFinishedCancelled() {
+        var s = AppState()
+        let id = DebugSessionID()
+        s.activeDebugSessionID = id
+        s = reduce(s, .debugFinished(id, .cancelled)).0
+        #expect(s.transient?.text == "Session stopped.")
+        #expect(s.bottomPane.outputBuffer.isEmpty)
     }
 
     @Test("debugFinished for a stale session id is a no-op (no Output change)")

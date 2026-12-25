@@ -917,8 +917,17 @@ struct ConditionalDebugTabTests {
     func debugTabShownWhileLaunching() {
         var state = AppState()
         state.focus = .pane(.bottomPane)
+        state.activeDebugSessionID = DebugSessionID()
         state.debugLaunchPending = true
-        let text = cellRunText(render(state, size: termSize(120, 40)))
-        #expect(text.contains("[ Debug ]"), "Debug tab must appear on <C-g> launch, before first pause")
+        state.bottomPane.activeTab = .debug
+        let commands = render(state, size: termSize(120, 40))
+        #expect(cellRunText(commands).contains("[ Debug ]"), "Debug tab must appear on <C-g> launch")
+        // ux-spec §7.2, case 1: the VM runs and has not paused yet.
+        let lines = commands.flatMap { command -> [String] in
+            guard case .paragraph(_, let lines, _) = command else { return [] }
+            return lines.map { $0.map(\.text).joined() }
+        }
+        #expect(lines.contains { $0.contains("VM running…") })
+        #expect(!lines.contains { $0.contains("No debug session.") })
     }
 }

@@ -133,18 +133,7 @@ public func reduce(_ state: AppState, _ event: AppEvent) -> (AppState, [Effect])
         if case .engineError(let message) = outcome {
             Logger.shared.error("Lua engine error during run: \(message)")
         }
-        // Append the return-value line and run footer to the output buffer so
-        // the Output tab always shows the run result (ux-spec §6.3). The renderer
-        // reads outputBuffer as-is and expects these lines to already be present.
-        if case .done(let value, _) = outcome, let v = value {
-            s.bottomPane.appendOutputLines(["→ \(v)"])
-        }
-        s.bottomPane.appendOutputLines([buildRunFooter(outcome: outcome)])
-        // F6.4: append the structured traceback frames (newest first) below the
-        // error footer so the Output tab shows where the error occurred.
-        if case .error(_, let traceback) = outcome, !traceback.isEmpty {
-            s.bottomPane.appendOutputLines(traceback)
-        }
+        appendRunResult(&s, outcome)
         return (s, tickEffectsAfterRunEnds(s))
 
     case .transient(let message):
@@ -2558,6 +2547,21 @@ private func yankFocusedLine(from s: AppState) -> String? {
     case .debug:
         // Debug tab yank: no structured data to copy in F6.1; no-op.
         return nil
+    }
+}
+
+// MARK: - Run result
+
+/// Appends the return-value line, the footer and the traceback frames (newest
+/// first) of a finished run or debug run to the output buffer (ux-spec §6.3).
+/// The renderer shows the buffer as it is.
+func appendRunResult(_ s: inout AppState, _ outcome: RunOutcome) {
+    if case .done(let value?, _) = outcome {
+        s.bottomPane.appendOutputLines(["→ \(value)"])
+    }
+    s.bottomPane.appendOutputLines([buildRunFooter(outcome: outcome)])
+    if case .error(_, let traceback) = outcome, !traceback.isEmpty {
+        s.bottomPane.appendOutputLines(traceback)
     }
 }
 

@@ -85,6 +85,10 @@ public final class AppDriver: @unchecked Sendable {
     /// as `runService`). Production code injects a live `SessionEngine`.
     let sessionEngine: (any SessionEngineProtocol)?
 
+    /// The latest debug run and its Task, kept so a stop reaches a run whose
+    /// session the engine does not know yet. UI thread only.
+    var debugRun: (id: DebugSessionID, task: Task<Void, Never>)?
+
     // MARK: Output coalescer (run-scoped)
 
     /// The active Coalescer for the current run, or nil when no run is in progress.
@@ -435,8 +439,8 @@ public final class AppDriver: @unchecked Sendable {
         // MARK: Debug effects (P2 F6.1, ARCHITECTURE.md §10.9)
         // Bodies extracted to AppDriver+DebugEffects.swift.
 
-        case .debugRun(let fragment, let breakpoints):
-            executeDebugRun(fragment, breakpoints: breakpoints)
+        case .debugRun(let id, let fragment, let breakpoints):
+            executeDebugRun(id, fragment, breakpoints: breakpoints)
 
         case .stopDebug(let sessionID):
             executeStopDebug(sessionID)
@@ -496,7 +500,7 @@ public final class AppDriver: @unchecked Sendable {
                     output: { line in coalescer.onOutput(line) }
                 )
                 coalescer.finish()
-                channel.post(.runFinished(Self.appOutcome(from: outcome)))
+                channel.post(.runFinished(RunOutcome(outcome)))
             }
         } else {
             // Skeleton: post a synthetic .done immediately.
@@ -518,7 +522,11 @@ public final class AppDriver: @unchecked Sendable {
         engine: any SessionEngineProtocol
     ) {
         let mocks = state.mockStore
+        let stoppedDebugRun = debugRun?.task
         Task { [channel] in
+            // A debug run that `x` stopped may still be ending. Its session calls
+            // must not mix with the ones below.
+            await stoppedDebugRun?.value
             await engine.endSession()
             do {
                 try await engine.startSession(config: config, mocks: mocks)
@@ -528,7 +536,7 @@ public final class AppDriver: @unchecked Sendable {
                 return
             }
             let outcome = await engine.sessionRun(fragment)
-            channel.post(.runFinished(Self.appOutcome(from: outcome)))
+            channel.post(.runFinished(RunOutcome(outcome)))
             // Post-run introspection snapshot for the Mock Environment live state.
             let live = await engine.liveState()
             channel.post(.mockLiveStateReady(live))
@@ -1035,36 +1043,6 @@ public final class AppDriver: @unchecked Sendable {
             return fileURL.resolvingSymlinksInPath().deletingLastPathComponent()
         case .empty:
             return nil
-        }
-    }
-
-    /// Maps a `CoreRunOutcome` to the TUI-layer `RunOutcome`.
-    ///
-    /// The two enums are structurally identical but live in different layers
-    /// (MoonSwiftCore vs. MoonSwiftTUI) to avoid the core importing TUI types.
-    /// This mapper is the single cross-layer translation point. Associated
-    /// values on `CoreLimitKind` (the configured limit thresholds) are forwarded
-    /// directly to `LimitKind` so `buildRunFooter` can format the ux-spec §6.3
-    /// strings: `instruction limit exceeded (N instructions)` / `wall-clock
-    /// limit exceeded (Xms)`.
-    private static func appOutcome(from core: CoreRunOutcome) -> RunOutcome {
-        switch core {
-        case .done(let value, let duration):
-            return .done(value: value, duration: duration)
-        case .error(let diag, let traceback):
-            // CoreRunOutcome.error carries the traceback as a single multi-line
-            // String? (newest frame first, #19); RunOutcome expects one entry per
-            // frame line for the Output tab (F6.4).
-            return .error(diag, traceback: tracebackLines(traceback))
-        case .cancelled:
-            return .cancelled
-        case .limitExceeded(let kind):
-            switch kind {
-            case .instructions(let count):
-                return .limitExceeded(kind: .instructions(count: count))
-            case .wallClock(let durationMs):
-                return .limitExceeded(kind: .wallClock(durationMs: durationMs))
-            }
         }
     }
 

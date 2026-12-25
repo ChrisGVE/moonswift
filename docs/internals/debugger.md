@@ -184,6 +184,11 @@ no special filter on its contents.
 Three methods on `SessionEngine` deliver commands to the parked VM thread:
 
 - `sendDebugCommand(_ id:, _ command:)` → calls `DebugSession.deliver(_:)` → `mailbox.put(_:)`
+  - `.stop` also calls `LuaEngine.requestCancellation()`, because the mailbox reaches
+    a parked VM only. The engine hook ends a running script, also one that loops
+    before its first pause or inside a function that is stepped over. A stop that
+    comes before `runForDebug` has registered the session cancels the run's Task
+    (`AppDriver.executeSendDebugCommand`).
 - `requestPause(_ id:)` → calls `DebugSession.requestPause()` → sets `pauseRequested` boolean
 - `requestGlobals(_ id:)` → calls `DebugSession.requestGlobals()` → `mailbox.signalGlobals()`
 

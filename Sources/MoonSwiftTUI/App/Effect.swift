@@ -237,14 +237,15 @@ public enum Effect: Sendable {
 
     // MARK: Debug (P2 F6.1, ARCHITECTURE.md §10.9)
 
-    /// Start a debug run for `fragment` with the given breakpoint lines.
+    /// Start a debug run for `fragment` with the given breakpoint lines, as the
+    /// session with the given ID.
     ///
     /// `breakpoints` are fragment-relative 1-based line numbers (already
     /// translated from the fragment-relative cursor line held in `AppState`).
     /// AppDriver launches `SessionEngineProtocol.runForDebug` inside a background
     /// Task; the `onPause` callback posts `AppEvent.debugPaused`; after the run
     /// completes AppDriver posts `AppEvent.debugFinished`.
-    case debugRun(LuaSourceFragment, breakpoints: Set<Int>)
+    case debugRun(DebugSessionID, LuaSourceFragment, breakpoints: Set<Int>)
 
     /// Tear down any active debug session and stop the debug run.
     ///

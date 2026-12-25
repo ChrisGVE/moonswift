@@ -692,6 +692,8 @@ Table values support inline expansion with `<Enter>` on the value line; a depth-
 
 [PRD §6.9, UX-06, UX-R2-03]
 
+**End of a debug run**: the return-value line, the footer and the traceback go to the Output tab in the format of §6.3, whether the run paused or not. If the Debug tab is shown at that moment, the Output tab replaces it. A run stopped with `x` writes nothing there; it shows `Session stopped.` (below).
+
 **Globals section binding strings** (F6.0 / PRD §F6.0 §2, DOM-10 / UX-R3-02):
 
 | State | Binding string | Colour |

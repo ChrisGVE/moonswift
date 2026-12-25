@@ -41,6 +41,7 @@ public final class DebugSession: @unchecked Sendable {
     /// latch read is a single cheap acquisition.
     private struct MutableState {
         var pauseRequested = false
+        var isStopped = false
         var currentSnapshot: DebugSnapshot?
     }
 
@@ -71,8 +72,12 @@ public final class DebugSession: @unchecked Sendable {
 
     /// Deliver a user command to the parked VM thread.
     public func deliver(_ command: LuaDebugCommand) {
+        if command == .stop { state.withLock { $0.isStopped = true } }
         mailbox.put(command)
     }
+
+    /// Whether a `.stop` was delivered, paused or not.
+    var isStopped: Bool { state.withLock { $0.isStopped } }
 
     /// Arm a pause request, to be honored at the VM's next safe checkpoint.
     public func requestPause() {

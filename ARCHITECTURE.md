@@ -974,6 +974,8 @@ defined** in `Package.swift` (`swiftSettings` carries only `.swiftLanguageMode(.
 and `.enableUpcomingFeature("StrictConcurrency")`). So in every shipped binary the
 cancellation branch compiles OUT: `x` stop / cancel-run currently rely on the
 SEC-01 watchdog and natural run completion, NOT on an immediate engine cancel.
+The exception is a debug run: its `x` calls `requestCancellation()` without the
+flag (`SessionEngine.stop`), since the pinned LuaSwift has the API.
 Activating the flag (and validating the cancellation path against pinned LuaSwift
 1.12.4) is tracked as a separate task — GitHub issue #15.
 

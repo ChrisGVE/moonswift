@@ -961,11 +961,10 @@ public struct AppState: Sendable {
     public var debugRestartPending: Bool
 
     /// When `true`, a debug run has been launched (`Effect.debugRun` emitted) but
-    /// has not yet hit its first pause — so `activeDebugSessionID` is still nil.
-    /// This flag closes that window: `tryRun` and `tryDebugRun` both treat it as
-    /// "a debug session is live" so a second `<C-g>` cannot double-launch and a
-    /// plain `r` cannot deadlock the engine (CR-001/CR-002). Cleared on the first
-    /// pause (`applyPauseInspection`), on `debugFinished`, and on `x` stop.
+    /// has not yet hit its first pause. `activeDebugSessionID` is already set.
+    /// A second `<C-g>` in this window is declined instead of offering a restart
+    /// (CR-002). Cleared on the first pause (`applyPauseInspection`), on
+    /// `debugFinished`, and on `x` stop.
     public var debugLaunchPending: Bool
 
     // MARK: Debug-tab inspection state (P2 F6.3, ux-spec §7.2)

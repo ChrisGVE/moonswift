@@ -138,7 +138,8 @@ Switch to the Debug tab (key `3`) or the code pane to step.
 ### Stopping a session
 
 Pressing `x` while a debug session is active terminates the session
-immediately, regardless of whether the VM is paused or running. The status bar
+immediately, regardless of whether the VM is paused or running. This includes a
+script that loops before its first breakpoint. The status bar
 shows `Session stopped.` briefly. After stopping, you can start a new debug
 run with `<C-g>`.
 
@@ -163,10 +164,12 @@ Restart debug session? [y/N]
 A debug run ends when:
 
 - The script reaches its natural end (no more breakpoints).
-- The session is stopped via the restart-confirmation `y` path.
+- The script fails or reaches its instruction limit.
+- The session is stopped with `x` or via the restart-confirmation `y` path.
 
-When a session ends, all paused-line markers are cleared from the gutter and
-the Debug tab returns to the idle message.
+When a session ends, all paused-line markers are cleared from the gutter. Unless
+you stopped it, the Output tab shows the return value and the footer, as for a
+plain run, and the mock section of the navigator shows the live values.
 
 ## Errors & tracebacks
 
@@ -174,8 +177,7 @@ When a run or debug run hits a runtime error, the Output tab shows the error
 footer (`error — <message> → jump to line N`) followed by the **traceback** —
 one line per stack frame, newest frame first. The traceback comes straight from
 the Lua engine's structured error (it captures the failing stack while it is
-still intact), so the line numbers are accurate. An error before the first
-breakpoint also switches to the Output tab.
+still intact), so the line numbers are accurate.
 
 Frame names are **faithful**: each frame is labelled with the fragment's display
 name — the filename for whole `.lua` files, or `<filename>:<jsonpath>` for a
