@@ -199,6 +199,45 @@ struct LuaLSClientTests {
         #expect(chunks == [Data("Content-Length: 8\r\n\r\n{\"id\":1}".utf8)])
     }
 
+    @Test("Output written just before the exit is delivered")
+    func transportDeliversLastOutput() async throws {
+        let dir = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let server = dir.appendingPathComponent("server")
+        try "#!/bin/sh\nprintf 'Content-Length: 8\\r\\n\\r\\n{\"id\":1}'\n"
+            .write(to: server, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: server.path)
+
+        // The order of the exit and the last read is a race: try it many times.
+        var lost = 0
+        for _ in 0..<60 {
+            let proc = try LuaLSProcess.spawn(
+                executablePath: server.path, workspace: dir, environment: [:], onExit: { _ in })
+            var received = Data()
+            for await chunk in proc.dataChannel.dataSequence { received.append(chunk) }
+            if received != Data("Content-Length: 8\r\n\r\n{\"id\":1}".utf8) { lost += 1 }
+            proc.terminate()
+        }
+        #expect(lost == 0)
+    }
+
+    @Test("The stream ends when the server is gone but something else holds its output open")
+    func transportEndsWithoutEOF() async throws {
+        let dir = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let server = dir.appendingPathComponent("server")
+        try "#!/bin/sh\nsleep 20 &\n".write(to: server, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: server.path)
+        let proc = try LuaLSProcess.spawn(
+            executablePath: server.path, workspace: dir, environment: [:], onExit: { _ in })
+        defer { proc.terminate() }
+        let start = ContinuousClock.now
+        for await _ in proc.dataChannel.dataSequence {}
+        #expect(ContinuousClock.now - start < .seconds(15))
+    }
+
     @Test("Non-executable path is rejected by the transport")
     func transportRejectsNonExecutable() {
         #expect(throws: LuaLSProcessError.self) {

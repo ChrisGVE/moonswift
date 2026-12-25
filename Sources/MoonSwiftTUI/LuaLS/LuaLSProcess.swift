@@ -136,8 +136,11 @@ final class LuaLSProcess: @unchecked Sendable {
             if handle.availableData.isEmpty { handle.readabilityHandler = nil }
         }
 
+        // The end of the pipe finishes the stream, after the last bytes were read.
+        // Finishing it at the exit could overtake that read and lose them. The
+        // delayed call is for a pipe that something else still holds open.
         proc.terminationHandler = { p in
-            continuation.finish()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { continuation.finish() }
             onExit(p.terminationStatus)
         }
 
