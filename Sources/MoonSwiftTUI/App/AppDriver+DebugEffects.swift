@@ -37,7 +37,9 @@ extension AppDriver {
 
     /// Execute `Effect.debugRun(fragment, breakpoints:)`.
     ///
-    /// Launches `runForDebug` on a background Task. The `onPause` closure is
+    /// Starts a fresh session with the current mocks and run settings, as a plain
+    /// run does (`executeSessionRun`), then launches `runForDebug`, both on a
+    /// background Task. The `onPause` closure is
     /// called on the VM thread (or whichever thread `DebugHookAdapter` parks on);
     /// it posts `AppEvent.debugPaused` via the `EventChannel`. After `runForDebug`
     /// returns, the Task posts `AppEvent.debugFinished`.
@@ -54,7 +56,20 @@ extension AppDriver {
             return
         }
 
+        let config = state.project.file?.run ?? RunConfig()
+        let mocks = state.mockStore
         Task { [channel] in
+            await engine.endSession()
+            do {
+                try await engine.startSession(config: config, mocks: mocks)
+            } catch {
+                let diag = Diagnostic(
+                    severity: .error, line: 0,
+                    message: "Failed to start session: \(error.localizedDescription)",
+                    source: .runtime)
+                channel.post(.debugFinished(DebugSessionID(), .error(diag, traceback: nil)))
+                return
+            }
             let (sessionID, outcome) = await engine.runForDebug(
                 fragment,
                 breakpoints: breakpoints,

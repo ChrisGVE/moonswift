@@ -139,6 +139,34 @@ private func collectEvents(
 @Suite("Driver debug-run wiring (CR-013)", .serialized)
 struct DriverDebugWiringTests {
 
+    @Test("The first debug run starts a session itself and pauses with the project's mocks (issue #42)")
+    func debugRunStartsSession() throws {
+        let channel = EventChannel()
+        let engine = SessionEngine(onOutput: { _ in })
+        var seed = AppState()
+        seed.mockStore = MockStore(
+            functions: [MockFunctionDef(name: "answer", behavior: .echoArgs)])
+        let driver = AppDriver(
+            channel: channel, pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel), seed: seed, sessionEngine: engine)
+
+        // No plain run came before.
+        driver.executeDebugRun(wiringFragment("local x = answer(1)\nlocal y = 2\nreturn y"), breakpoints: [2])
+
+        guard case .debugPaused(let snapshot) = try #require(collectEvents(from: channel, count: 1).first)
+        else {
+            Issue.record("the run did not pause")
+            return
+        }
+        #expect(snapshot.fragmentLine == 2)
+
+        driver.executeSendDebugCommand(snapshot.sessionID, .continueRun)
+        let finished = collectEvents(from: channel, count: 2).contains {
+            if case .debugFinished(snapshot.sessionID, .done) = $0 { true } else { false }
+        }
+        #expect(finished)
+    }
+
     @Test("executeDebugRun calls runForDebug and posts paused → resumed → finished")
     func debugRunPipeline() {
         let channel = EventChannel()

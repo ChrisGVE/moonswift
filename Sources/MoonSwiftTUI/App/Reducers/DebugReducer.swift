@@ -229,7 +229,16 @@ func reduceDebugFinished(
     // ever pausing, where `activeDebugSessionID` is still nil). Cleared before the
     // stale-ID guard; the FIFO event loop guarantees this finish is processed
     // before any subsequent `<C-g>`, so it never clears a newer launch (CR-002).
+    let neverPaused = s.debugLaunchPending
     s.debugLaunchPending = false
+
+    // An error before the first pause has no session to clear. Without the switch
+    // to the Output tab, the Debug tab would only say "No debug session." (#42).
+    if neverPaused, case .error(let diag, let traceback) = outcome {
+        s.bottomPane.activeTab = .output
+        appendDebugError(&s, diag: diag, traceback: traceback)
+        return (s, [])
+    }
 
     // Only clear the rest if this event matches the active session (stale = no-op).
     guard s.activeDebugSessionID == sessionID else { return (s, []) }
@@ -253,13 +262,18 @@ func reduceDebugFinished(
     // finish), mirroring the plain-run error path — the footer plus the structured
     // traceback frames (newest first). Also logged for post-mortem diagnosis.
     if case .error(let diag, let traceback) = outcome {
-        Logger.shared.error("Debug run error: \(diag.message)")
-        let lines = tracebackLines(traceback)
-        s.bottomPane.appendOutputLines([buildRunFooter(outcome: .error(diag, traceback: lines))])
-        if !lines.isEmpty { s.bottomPane.appendOutputLines(lines) }
+        appendDebugError(&s, diag: diag, traceback: traceback)
     }
 
     return (s, [armDebugTickIfNeeded(s)].compactMap { $0 })
+}
+
+/// Writes the error of a debug run to the Output tab and the log.
+private func appendDebugError(_ s: inout AppState, diag: Diagnostic, traceback: String?) {
+    Logger.shared.error("Debug run error: \(diag.message)")
+    let lines = tracebackLines(traceback)
+    s.bottomPane.appendOutputLines([buildRunFooter(outcome: .error(diag, traceback: lines))])
+    if !lines.isEmpty { s.bottomPane.appendOutputLines(lines) }
 }
 
 /// Handle `AppEvent.debugResumed` — VM resumed after a step or continue command.

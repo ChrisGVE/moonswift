@@ -85,6 +85,17 @@ struct ErrorTracebackOutputTests {
         #expect(s.activeDebugSessionID == nil)
     }
 
+    @Test("An error before the first pause shows in the Output tab (issue #42)")
+    func debugFinishedBeforePauseShowsError() {
+        var s = AppState()
+        s.debugLaunchPending = true
+        s.bottomPane.activeTab = .debug
+        s = reduce(s, .debugFinished(DebugSessionID(), .error(diag("early", line: 1), traceback: nil))).0
+        #expect(s.bottomPane.outputBuffer == ["error — early → jump to line 1"])
+        #expect(s.bottomPane.activeTab == .output)
+        #expect(!s.debugLaunchPending)
+    }
+
     @Test("debugFinished for a stale session id is a no-op (no Output change)")
     func debugFinishedStaleIsNoop() {
         var s = AppState()
