@@ -21,7 +21,8 @@ Passing a `.lua` file enters **quick-file mode**: the TUI loads that single
 file without a project context. No `moonswift.toml` is read, required or
 written. Run and lint work normally, and `<C-r>` reads the file again. Mocks,
 the structured-file picker, saved pane sizes and the findings of
-lua-language-server need a project.
+lua-language-server need a project. The file can be a symlink: the TUI lists it by
+the name you typed, and `<C-r>` and saving use the file that it points to.
 
 Only one argument is accepted. Multiple arguments, unknown flags, or
 non-`.lua` file paths all result in exit code 64.

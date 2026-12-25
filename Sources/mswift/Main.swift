@@ -67,9 +67,7 @@ struct MoonSwift {
             run(launchMode: resolveProjectMode(at: url))
 
         case .quickFile(let url):
-            // The user named this file, so a symlink to it is fine. Resolved
-            // here, because source loading accepts only regular files.
-            run(launchMode: .quickFile(url.resolvingSymlinksInPath()))
+            run(launchMode: .quickFile(url))
         }
     }
 }

@@ -214,6 +214,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   lint off until `mswift` was restarted (#40).
 - `<C-r>` on a file that got shorter shows its text. The code pane used to stay
   below the last line and look empty until the next key (#41).
+- `mswift <file.lua>` with a symlink lists the name you typed, and `<C-r>` reads
+  the file that the symlink points to now.
 - The released program starts. Version 0.1.0 crashed at launch on every machine
   but the one that built it, because the archive lacked the folder with the lint
   sources. The archive has it now, and if it is missing only lint is unavailable

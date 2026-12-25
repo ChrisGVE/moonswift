@@ -75,6 +75,10 @@ public struct FragmentProvenance: Sendable, Equatable {
     /// the bytes are decoded; covers the full file, not just the fragment.
     public let contentHash: SHA256Digest
 
+    /// The name the source is listed under, when it is not the name of `file`:
+    /// quick-file mode opens a symlink under the name the user typed.
+    public let listedName: String?
+
     // MARK: Initialiser
 
     public init(
@@ -83,7 +87,8 @@ public struct FragmentProvenance: Sendable, Equatable {
         document: Int,
         byteRange: Range<Int>,
         lineOffset: Int,
-        contentHash: SHA256Digest
+        contentHash: SHA256Digest,
+        listedName: String? = nil
     ) {
         self.file = file
         self.jsonpath = jsonpath
@@ -91,6 +96,7 @@ public struct FragmentProvenance: Sendable, Equatable {
         self.byteRange = byteRange
         self.lineOffset = lineOffset
         self.contentHash = contentHash
+        self.listedName = listedName
     }
 
     // MARK: Computed property — display name (F1.2 convention)
@@ -99,14 +105,14 @@ public struct FragmentProvenance: Sendable, Equatable {
     /// and (P2) stack-frame display.
     ///
     /// Convention (F1.2, ARCHITECTURE.md §4.3):
-    /// - Whole `.lua` file → filename (last path component of `file`)
+    /// - Whole `.lua` file → filename (last path component of `file`, or `listedName`)
     /// - Structured-file field → `<filename>:<normalized-jsonpath>`
     ///
     /// This is a **computed** (never stored) property so that the name and its
     /// inputs can never drift apart. It is a display-only name; it does not
     /// reach the Lua engine until LuaSwift#23 ships (ARCHITECTURE.md §4.3).
     public var displayName: String {
-        let filename = file.lastPathComponent
+        let filename = listedName ?? file.lastPathComponent
         if let jsonpath {
             return "\(filename):\(jsonpath)"
         }

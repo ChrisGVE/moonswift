@@ -129,7 +129,7 @@ extension AppDriver {
             lint = svc
         } else {
             // Skeleton: no lint service — post success immediately.
-            let fragmentID = Self.sourceID(for: fragment, projectRoot: projectRoot)
+            let fragmentID = sourceID(for: fragment, projectRoot: projectRoot)
             Task { [channel] in
                 channel.post(.writeBackSucceeded(fragmentID))
             }
@@ -139,7 +139,7 @@ extension AppDriver {
         // If editedText is the empty sentinel (nvimWriteRequested path) and the
         // session was already nil-ed by cleanup, surface the failure immediately.
         let session = nvimSession
-        let fragmentID = Self.sourceID(for: fragment, projectRoot: projectRoot)
+        let fragmentID = sourceID(for: fragment, projectRoot: projectRoot)
         Task { [channel] in
             let resolvedText: String
             if editedText.isEmpty {

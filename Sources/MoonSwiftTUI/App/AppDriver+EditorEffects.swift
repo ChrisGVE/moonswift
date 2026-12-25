@@ -136,7 +136,7 @@ extension AppDriver {
         guard let lint = lintService else {
             editStep(editURL)
             // CR-023 skeleton path: use fragment-derived SourceID, not state.selection.
-            let fragmentID = Self.sourceID(for: fragment, projectRoot: projectRoot)
+            let fragmentID = sourceID(for: fragment, projectRoot: projectRoot)
             Task { [channel] in
                 channel.post(.writeBackSucceeded(fragmentID))
             }
@@ -199,7 +199,7 @@ extension AppDriver {
             let capturedText = editedText
             let capturedFragment = fragment
             // CR-023: use fragment-derived SourceID, not state.selection.
-            let fragmentID = Self.sourceID(for: fragment, projectRoot: projectRoot)
+            let fragmentID = sourceID(for: fragment, projectRoot: projectRoot)
             Task { [channel] in
                 let result = await WriteBackCoordinator.write(
                     fragment: capturedFragment,

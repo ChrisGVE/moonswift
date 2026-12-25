@@ -622,11 +622,19 @@ public final class AppDriver: @unchecked Sendable {
     /// project or a quick file there are no entries, and nothing is loaded.
     private func executeLoadSources() {
         guard let store = sourceStore, let projectDir = projectDirectoryURL() else { return }
+        if case .quickFile(let url) = state.launch {
+            store.loadQuickFile(at: url, as: Self.quickFileID(url))
+            return
+        }
         store.loadAll(entries: state.sourceEntries, projectRoot: projectDir)
     }
 
     /// Reload a single source entry identified by `id` via the `SourceStore`.
     private func executeLoadSource(id: SourceID) {
+        if case .quickFile = state.launch {
+            executeLoadSources()
+            return
+        }
         guard let store = sourceStore,
             let projectDir = projectDirectoryURL(),
             // Find the matching entry and load it as a one-element batch.
@@ -973,10 +981,14 @@ public final class AppDriver: @unchecked Sendable {
     /// `jsonpath` and `document` fields are taken directly from the provenance
     /// so the ID matches the key already present in `AppState.sources`.
     ///
+    /// In quick-file mode there is one source, listed under the name the user
+    /// typed; the provenance names the file behind a symlink.
+    ///
     /// Called on the UI thread before dispatching write-back Tasks so that
     /// navigator-cursor moves during the async edit do not retarget the post-write
     /// reload (CR-023).
-    static func sourceID(for fragment: LuaSourceFragment, projectRoot: URL) -> SourceID {
+    func sourceID(for fragment: LuaSourceFragment, projectRoot: URL) -> SourceID {
+        if case .quickFile(let url) = state.launch { return Self.quickFileID(url) }
         let filePath = fragment.provenance.file.path
         let rootPath = projectRoot.path
         let relPath: String
@@ -992,10 +1004,16 @@ public final class AppDriver: @unchecked Sendable {
         )
     }
 
+    /// The ID of the one source of quick-file mode.
+    private static func quickFileID(_ url: URL) -> SourceID {
+        SourceID(path: url.lastPathComponent)
+    }
+
     /// Returns the project root directory URL derived from the current launch mode.
     ///
     /// - `.project(url)` → `url` (the directory itself).
-    /// - `.quickFile(url)` → the file's containing directory.
+    /// - `.quickFile(url)` → the directory of the file, behind a symlink too: a
+    ///   save is only allowed inside this directory.
     /// - `.empty` → nil (no project context).
     ///
     /// Called on the UI thread when dispatching source / project effects.
@@ -1004,7 +1022,7 @@ public final class AppDriver: @unchecked Sendable {
         case .project(let dir):
             return dir
         case .quickFile(let fileURL):
-            return fileURL.deletingLastPathComponent()
+            return fileURL.resolvingSymlinksInPath().deletingLastPathComponent()
         case .empty:
             return nil
         }

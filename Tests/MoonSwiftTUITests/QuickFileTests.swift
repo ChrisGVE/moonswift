@@ -165,4 +165,61 @@ struct QuickFileTests {
         #expect(results.withLock { $0 } == ["return 1", "return 2", "missing"])
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
     }
+
+    @Test("A symlink is listed by its own name; load and save use its current target")
+    func symlink() async throws {
+        let files = FileManager.default
+        let dir = files.temporaryDirectory
+            .appendingPathComponent("quick-link-\(UUID().uuidString)", isDirectory: true)
+        let targets = dir.appendingPathComponent("targets", isDirectory: true)
+        try files.createDirectory(at: targets, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: dir) }
+        for name in ["one", "two"] {
+            try "return '\(name)'"
+                .write(to: targets.appendingPathComponent("\(name).lua"), atomically: true, encoding: .utf8)
+        }
+        let link = dir.appendingPathComponent("link.lua")
+        func point(to name: String) throws {
+            try? files.removeItem(at: link)
+            try files.createSymbolicLink(
+                at: link, withDestinationURL: targets.appendingPathComponent("\(name).lua"))
+        }
+
+        let id = SourceID(path: "link.lua")
+        let state = started(link).0
+        #expect(state.navigatorOrder == [id])
+
+        let (events, continuation) = AsyncStream.makeStream(of: SourceLoadEvent.self)
+        let store = SourceStore(callback: { continuation.yield($0) })
+        var arrived = events.makeAsyncIterator()
+        func load() async throws -> LuaSourceFragment {
+            store.loadQuickFile(at: link, as: id)
+            guard case .loaded(id, let fragment) = await arrived.next() else {
+                struct NotLoaded: Error {}
+                throw NotLoaded()
+            }
+            return fragment
+        }
+        try point(to: "one")
+        #expect(try await load().code == "return 'one'")
+        try point(to: "two")
+        let fragment = try await load()
+        #expect(fragment.code == "return 'two'")
+        #expect(fragment.provenance.displayName == "link.lua")
+
+        let channel = EventChannel()
+        let driver = AppDriver(
+            channel: channel, pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel), seed: state, sourceStore: store)
+        let root = try #require(driver.projectDirectoryURL())
+        #expect(driver.sourceID(for: fragment, projectRoot: root) == id)
+        let result = await WriteBackCoordinator.write(
+            fragment: fragment, editedText: "return 'new'", projectRoot: root,
+            lintService: LintService(), force: false)
+        #expect(result.newData != nil, "\(result.outcome)")
+        #expect(
+            try String(contentsOf: targets.appendingPathComponent("two.lua"), encoding: .utf8)
+                == "return 'new'")
+        #expect(try files.destinationOfSymbolicLink(atPath: link.path).hasSuffix("two.lua"))
+    }
 }

@@ -189,6 +189,28 @@ public final class SourceStore: Sendable {
         tasksLock.unlock()
     }
 
+    // MARK: Load the file named on the command line
+
+    /// Loads the one file of quick-file mode and reports it as `id`.
+    ///
+    /// The user named this file, so a symlink to it is fine, unlike in a project.
+    /// It is resolved on every load: a reload reads the current target, and the
+    /// provenance names the real file, so a save does not replace the symlink.
+    ///
+    /// Like `loadAll`, this replaces the batch that `cancelAll()` cancels.
+    public func loadQuickFile(at url: URL, as id: SourceID) {
+        let delivery = Task {
+            let file = url.resolvingSymlinksInPath()
+            let event = await Self.loadLuaFile(
+                at: file.lastPathComponent, projectRoot: file.deletingLastPathComponent(), id: id)
+            guard !Task.isCancelled else { return }
+            self.callback(event)
+        }
+        tasksLock.lock()
+        activeTasks = [delivery]
+        tasksLock.unlock()
+    }
+
     // MARK: Single file load (internal + testable)
 
     /// Loads one `.lua` file and returns its `SourceLoadEvent`.
@@ -294,7 +316,8 @@ public final class SourceStore: Sendable {
             document: 0,  // not a multi-document format
             byteRange: 0..<data.count,  // span = entire file
             lineOffset: 0,  // fragment line 1 = file line 1
-            contentHash: contentHash
+            contentHash: contentHash,
+            listedName: id.displayName == fileURL.lastPathComponent ? nil : id.displayName
         )
 
         let fragment = LuaSourceFragment(code: code, provenance: provenance)
