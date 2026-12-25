@@ -6,6 +6,8 @@
 // Upstream: (none — leaf error type)
 // Downstream: JSONPathParser, JSONPathExpression
 
+import Foundation
+
 // MARK: - JSONPathError
 
 /// A parse-time error thrown by `JSONPathExpression.init(parsing:)`.
@@ -87,7 +89,7 @@ extension JSONPathError {
                 non-negative array indices ($.a[0]), wildcard ($.a.*, $[*]), \
                 descendant segment ($..name).
                 """
-        case let .unsupportedNegativeIndex(offset: _):
+        case .unsupportedNegativeIndex:
             return """
                 Negative array indices are not supported in MoonSwift's JSONPath subset. \
                 Use non-negative indices ($.a[0], $.a[1], …). Supported: child name \
@@ -118,4 +120,8 @@ extension JSONPathError {
             return "JSONPath expression ended unexpectedly. A segment is incomplete."
         }
     }
+}
+
+extension JSONPathError: LocalizedError {
+    public var errorDescription: String? { diagnosticMessage }
 }

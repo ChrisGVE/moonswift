@@ -63,7 +63,7 @@ private let size80x24 = TerminalSize(cols: 80, rows: 24)
 /// Extracts all `.navigatorList` commands from a render output.
 private func extractNavigatorLists(_ cmds: [RenderCommand]) -> [(items: [Span], selectedIndex: Int?)] {
     cmds.compactMap {
-        if case .navigatorList(_, let items, let sel, _) = $0 {
+        if case .navigatorList(_, let items, let sel, _, _) = $0 {
             return (items, sel)
         }
         return nil
@@ -93,6 +93,70 @@ struct NavigatorKeyboardTests {
 
         let (next2, _) = reduce(next, .key(.char("j"), modifiers: []))
         #expect(next2.navigator.selectedIndex == 2)
+    }
+
+    @Test("j/k/g/G auto-display the selected source without Enter")
+    func navigationAutoDisplaysSelection() {
+        let ids = [SourceID(path: "a.lua"), SourceID(path: "b.lua"), SourceID(path: "c.lua")]
+        let state = stateWithNavigator(ids: ids, selectedIndex: 0)
+
+        // j moves the cursor AND sets the selection so the code pane shows it.
+        let (afterJ, _) = reduce(state, .key(.char("j"), modifiers: []))
+        #expect(afterJ.navigator.selectedIndex == 1)
+        #expect(afterJ.selection == ids[1], "j must auto-display the selected source")
+
+        // k follows the cursor back up.
+        let (afterK, _) = reduce(afterJ, .key(.char("k"), modifiers: []))
+        #expect(afterK.selection == ids[0])
+
+        // G jumps to and displays the last source.
+        let (afterG, _) = reduce(state, .key(.char("G"), modifiers: []))
+        #expect(afterG.selection == ids[2])
+    }
+
+    @Test("<C-e> in the navigator spawns nvim for the selected source")
+    func navigatorCtrlESpawnsNvim() {
+        let id = SourceID(path: "a.lua")
+        var state = stateWithNavigator(
+            ids: [id],
+            sources: [id: .loaded(makeLuaFragment(at: "/tmp/a.lua"))],
+            selectedIndex: 0)
+        state.selection = id  // auto-display sets this on move; set explicitly here
+
+        let (next, effects) = reduce(state, .key(.char("e"), modifiers: .ctrl))
+
+        if case .nvimSpawning = next.focus {
+            // expected
+        } else {
+            Issue.record("expected .nvimSpawning focus, got \(next.focus)")
+        }
+        let hasSpawn = effects.contains {
+            if case .spawnNvim = $0 { return true }
+            return false
+        }
+        #expect(hasSpawn, "<C-e> must emit .spawnNvim directly from the navigator")
+    }
+
+    @Test("<C-e> on a Mock-Environment row is a no-op")
+    func navigatorCtrlEMockSectionNoop() {
+        let id = SourceID(path: "a.lua")
+        var state = stateWithNavigator(
+            ids: [id],
+            sources: [id: .loaded(makeLuaFragment(at: "/tmp/a.lua"))],
+            selectedIndex: 0)
+        state.selection = id
+        state.navigator.inMockSection = true
+
+        let (next, effects) = reduce(state, .key(.char("e"), modifiers: .ctrl))
+
+        if case .nvimSpawning = next.focus {
+            Issue.record("must not spawn nvim from a mock row")
+        }
+        #expect(
+            !effects.contains {
+                if case .spawnNvim = $0 { return true }
+                return false
+            })
     }
 
     @Test("j does not move past last entry")
@@ -396,6 +460,39 @@ struct NavigatorRenderingTests {
         // Use a blank theme — tokenStyle returns .default for unknown tokens.
         // The tests here check the *text prefix*, not the color style.
         ThemeState(name: "test", capability: .truecolor, tokens: [:])
+    }
+
+    /// Extracts the `highlightStyle` of the first `.navigatorList` command.
+    private func navigatorHighlightStyle(_ cmds: [RenderCommand]) -> CellStyle? {
+        for cmd in cmds {
+            if case .navigatorList(_, _, _, _, let hl) = cmd { return hl }
+        }
+        return nil
+    }
+
+    @Test("Focused navigator highlights the selected row with a focus_bg background")
+    func focusedNavigatorHasBackgroundHighlight() {
+        // Regression: navigatorList previously never set a highlight style, so the
+        // selected row was invisible on a real terminal even though setSelected was
+        // called. The focused highlight must carry the focus_bg *background*.
+        let theme = ThemeEngine.resolve(capability: .truecolor)
+        let id = SourceID(path: "scripts/init.lua")
+        let sources: [SourceID: SourceState] = [id: .loaded(makeFragment(path: "scripts/init.lua"))]
+        var focused = stateWithNavigator(ids: [id], sources: sources)
+        focused.theme = theme
+        focused.focus = .pane(.navigator)
+        let focusedHL = navigatorHighlightStyle(render(focused, size: size80x24))
+        #expect(focusedHL != nil, "render must emit a navigatorList with a highlight style")
+        let expected = tokenStyle(.focusBg, theme: theme)
+        #expect(focusedHL == expected, "focused selection must use the focus_bg style")
+        #expect(expected.bg != CellStyle.default.bg, "focus_bg must contribute a real background")
+
+        // Unfocused navigator uses a different (dim) highlight — proves focus-awareness.
+        var unfocused = stateWithNavigator(ids: [id], sources: sources)
+        unfocused.theme = theme
+        unfocused.focus = .pane(.codePane)
+        let unfocusedHL = navigatorHighlightStyle(render(unfocused, size: size80x24))
+        #expect(unfocusedHL != focusedHL, "unfocused highlight must differ from the focused one")
     }
 
     @Test("Loaded entry shows provenance displayName, no prefix")

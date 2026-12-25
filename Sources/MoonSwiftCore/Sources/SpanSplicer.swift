@@ -51,6 +51,22 @@ public enum SpliceError: Error, Equatable, Sendable {
     case unrepresentable(String)
 }
 
+/// The text shown to the user, through `localizedDescription`.
+extension SpliceError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .reparseFailed(let reason):
+            return reason
+        case .spanLeak:
+            return "the edit would change text outside the field"
+        case .fieldMismatch:
+            return "the saved field would differ from the edited text"
+        case .unrepresentable(let reason):
+            return "the file format cannot hold this text: \(reason)"
+        }
+    }
+}
+
 // MARK: - SpanSplicer
 
 /// Stateless write-back engine for F8a (P4 — increment 1).
@@ -124,7 +140,9 @@ public enum SpanSplicer {
         do {
             newTree = try decodeJSON(newText)
         } catch {
-            return .failure(.reparseFailed(error.localizedDescription))
+            return .failure(
+                .reparseFailed(
+                    "the edited file would not be valid JSON: \(error.localizedDescription)"))
         }
 
         // --- Validation (2): bytes outside the splice span are unchanged. ---

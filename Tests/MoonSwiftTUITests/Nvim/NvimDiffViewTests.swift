@@ -7,7 +7,7 @@
 // Coverage:
 //   1. DiffViewState off-thread construction (.building → .ready) at the
 //      reducer level via AppEvent.diffViewReady.
-//   2. diffView [c] cancel returns to .nvimPane (focus restored).
+//   2. diffView [c] cancel with no pending modal falls back to the code pane.
 //   3. diffView j/k scrolling increments/decrements scrollOffset on .ready state.
 //   4. Keys in .diffView(.building) are absorbed (no state change).
 //   5. Syntax pre-pass failure in WriteBackCoordinator returns .syntaxPrePassBlocked
@@ -100,16 +100,20 @@ struct DiffViewStateTransitionTests {
 @Suite("NvimDiffView — key handling")
 struct DiffViewKeyHandlingTests {
 
-    @Test("[c] in .diffView(.ready) returns focus to .nvimPane")
-    func cancelReturnsFocusToNvimPane() {
+    @Test("[c] in .diffView(.ready) with no pending modal falls back to the code pane")
+    func cancelWithNoPendingFallsBackToCodePane() {
+        // `makeDiffViewState` sets no `pendingConflictModal`, so this exercises the
+        // unexpected-nil fallback. It must land on the always-valid code pane —
+        // fabricating an `.nvimPane` would strand a fallback-origin conflict on a
+        // dead session (P4 audit gap #1, diff-cancel arm).
         let diffState = makeReadyDiffState()
         let s = makeDiffViewState(phase: .ready(diffState))
         let (next, _) = dvApply(s, .key(.char("c"), modifiers: []))
 
-        if case .nvimPane = next.focus {
+        if case .pane(.codePane) = next.focus {
             // correct
         } else {
-            Issue.record("Expected .nvimPane, got \(next.focus)")
+            Issue.record("Expected .pane(.codePane), got \(next.focus)")
         }
     }
 
@@ -335,3 +339,99 @@ struct WriteBackSyntaxPrePassTests {
 
 // writeBackBlocked and nvimWriteRequested reducer tests live in
 // NvimWriteBackOutcomeTests.swift.
+
+// MARK: - Diff content
+
+@Suite("DiffView — content built from the file on disk")
+struct DiffViewContentTests {
+
+    @Test(
+        "the left side shows the whole decoded value, or what replaced the string",
+        arguments: [
+            (#"{"s": "print(\"one\")\nreturn 1"}"#, ["print(\"one\")", "return 1"]),
+            (#"{"s": 5}"#, ["5"]),
+        ])
+    func leftSideIsDecodedValue(onDisk: String, expected: [String]) async throws {
+        let dir = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("c.json")
+        try onDisk.write(to: fileURL, atomically: true, encoding: .utf8)
+        let provenance = try WriteBackFixtures.structuredProvenance(
+            fileURL: fileURL, jsonpath: "$.s", format: .json)
+
+        let channel = EventChannel()
+        let driver = AppDriver(
+            channel: channel,
+            pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel),
+            suspender: RecordingTerminalSuspender(),
+            seed: AppState(), lintService: MockLintService())
+        driver.executeBuildDiffView(
+            fileURL: fileURL, expectedHash: provenance.contentHash, editedText: "return 2",
+            fragment: LuaSourceFragment(code: "return 2", provenance: provenance))
+
+        let event = await waitForEvent(in: channel) {
+            if case .diffViewReady = $0 { return true }
+            return false
+        }
+        guard case .diffViewReady(let diff) = event else {
+            Issue.record("expected diffViewReady")
+            return
+        }
+        #expect(diff.leftLines == expected)
+        #expect(diff.rightLines == ["return 2"])
+    }
+
+    @Test("a diff that cannot be built returns to the conflict dialog")
+    func failedBuildRestoresDialog() throws {
+        let provenance = FragmentProvenance(
+            file: URL(fileURLWithPath: "/tmp/c.json"), jsonpath: "$.s", document: 0,
+            byteRange: 0..<1, lineOffset: 0, contentHash: SHA256.hash(data: Data()))
+        let modal = ConflictModalState(
+            fileURL: provenance.file, expectedHash: provenance.contentHash, editedText: "return 2",
+            fragment: LuaSourceFragment(code: "return 1", provenance: provenance))
+        var state = makeDiffViewState(phase: .building)
+        state.pendingConflictModal = modal
+        let (next, _) = dvApply(state, .writeBackFailed(.ioFailure("gone")))
+        #expect(next.focus == .conflictModal(modal))
+        #expect(next.pendingConflictModal == nil)
+        #expect(next.transient?.text.contains("gone") == true)
+    }
+
+    @Test(
+        "overwrite saves a text that was accepted with its syntax error, and an empty one", arguments: ["BROKEN", ""])
+    func overwriteKeepsForceAccepted(edited: String) async throws {
+        let dir = try WriteBackFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("c.json")
+        try #"{"s": "return 1"}"#.write(to: fileURL, atomically: true, encoding: .utf8)
+        let provenance = try WriteBackFixtures.structuredProvenance(
+            fileURL: fileURL, jsonpath: "$.s", format: .json)
+        var seed = AppState()
+        seed.launch = .project(dir)
+        seed.project = .loaded(ProjectFile(luaVersion: "5.4"), diagnostics: [])
+        let channel = EventChannel()
+        let driver = AppDriver(
+            channel: channel,
+            pump: EventPump(source: ScriptedEventSource([]), channel: channel),
+            tickSource: TickSource(channel: channel),
+            suspender: RecordingTerminalSuspender(), seed: seed,
+            lintService: MockLintService(prePass: { _ in
+                Diagnostic(severity: .error, line: 1, message: "bad", source: .syntaxPrePass)
+            }))
+        driver.executeWriteBack(
+            fragment: LuaSourceFragment(code: "return 1", provenance: provenance),
+            editedText: edited, force: true)
+        let event = await waitForEvent(in: channel) {
+            switch $0 {
+            case .writeBackSucceeded, .writeBackFailed, .writeBackBlocked: return true
+            default: return false
+            }
+        }
+        guard case .writeBackSucceeded = event else {
+            Issue.record("expected writeBackSucceeded, got \(String(describing: event))")
+            return
+        }
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == #"{"s": "\#(edited)"}"#)
+    }
+}

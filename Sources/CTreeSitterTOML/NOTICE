@@ -1,7 +1,7 @@
 tree-sitter-toml grammar sources
 =================================
 
-Origin: https://github.com/mattmassicotte/tree-sitter-toml
+Origin: https://github.com/mattmassicotte/tree-sitter-toml (repository deleted)
 Branch: feature/spm
 Commit: bf4ceeb9c7e3ef796106d7b8c481d539b653d3d8
 
@@ -11,7 +11,7 @@ the upstream feature/spm branch's Package.swift omits scanner.c from the
 sources list, causing undefined-symbol link errors. This local target
 includes both parser.c and scanner.c as required.
 
-Upstream license: MIT (see https://github.com/mattmassicotte/tree-sitter-toml/blob/main/LICENSE)
+Upstream license: MIT (see LICENSE)
 Upstream grammar origin: ikatyang/tree-sitter-toml (MIT)
 
 Modifications: None to the grammar sources or headers. The Package.swift

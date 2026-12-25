@@ -49,6 +49,17 @@ struct SpanLocatorJSONTests {
         #expect(loc.lineOffset == 3)
     }
 
+    @Test(
+        "the range covers the whole value when it contains escapes",
+        arguments: [
+            #"print(\"one\")"#, #"local a = 1\nreturn a"#, #"\"quoted\""#, #"a\\"#, #"é \u00e9 \n"#, "",
+        ])
+    func locateEscapedValue(body: String) throws {
+        let data = Data(#"{"k": 1, "s": "\#(body)", "z": 2}"#.utf8)
+        let loc = try SpanLocator.locateSpan(in: data, format: .json, path: [.key("s")])
+        #expect(String(decoding: data[loc.byteRange], as: UTF8.self) == body)
+    }
+
     @Test("throws nodeNotFound for missing key in scripts.json")
     func nodeNotFoundKey() throws {
         let data = try fixtureData("scripts.json")

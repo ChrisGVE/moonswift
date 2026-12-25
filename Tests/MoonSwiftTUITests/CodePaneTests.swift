@@ -118,6 +118,23 @@ struct CodePaneGutterTests {
         let gutter = runs.first { $0.text == " 100" }
         #expect(gutter != nil, "Line 100 gutter must be ' 100' (mark + 3-digit number)")
     }
+
+    @Test("From 1000 lines on, the gutter is as wide as the last line number")
+    func gutterWidensForLongSources() {
+        let code = (1...1000).map { _ in "x" }.joined(separator: "\n")
+        var (state, _) = codePaneState(code: code)
+        state.codePane.scrollOffset = 998
+        state.codePane.cursorLine = 999
+        let innerX = computeLayout(size: stdSize, paneLayout: state.paneLayout).codePane.x + 1
+        let runs = cellRuns(render(state, size: stdSize))
+
+        // Both numbers show whole and right-aligned, and the source text starts after them.
+        let gutter = runs.filter { $0.col == innerX }.map(\.text)
+        #expect(gutter.contains("  999"))
+        #expect(gutter.contains("▶1000"))
+        #expect(runs.contains { $0.col == innerX + 5 && $0.text.hasPrefix("x") })
+        #expect(!runs.contains { $0.col == innerX + 4 && $0.text.hasPrefix("x") })
+    }
 }
 
 // MARK: - Scroll boundary tests
@@ -153,13 +170,68 @@ struct CodePaneScrollTests {
         #expect(next.codePane.cursorLine == 0)
     }
 
-    @Test("G jumps to large sentinel value (renderer clamps)")
+    @Test("G jumps to the last line")
     func gCapitalJumpsToBottom() {
         var (state, _) = codePaneState(code: "a\nb\nc")
         state.codePane.scrollOffset = 0
         let (next, _) = reduce(state, .key(.char("G"), modifiers: []))
-        #expect(next.codePane.scrollOffset > 100, "G must set a large scroll offset")
-        #expect(next.codePane.cursorLine > 100)
+        #expect(next.codePane.scrollOffset == 2)
+        #expect(next.codePane.cursorLine == 2)
+    }
+
+    @Test("G with the redundant Shift modifier still jumps to bottom (crossterm decode)")
+    func gCapitalWithShiftJumpsToBottom() {
+        // Real terminals (crossterm) deliver Shift+g as .char("G") with .shift
+        // SET — the scalar already encodes case, so the modifier is redundant.
+        // The reducer must treat it identically to a bare .char("G").
+        var (state, _) = codePaneState(code: "a\nb\nc")
+        state.codePane.scrollOffset = 0
+        let (next, _) = reduce(state, .key(.char("G"), modifiers: [.shift]))
+        #expect(next.codePane.scrollOffset == 2)
+        #expect(next.codePane.cursorLine == 2)
+    }
+
+    @Test("After G, k moves up one line and b sets a breakpoint on the last line")
+    func keysWorkAfterG() {
+        let (state, id) = codePaneState(code: "a\nb\nc")
+        let (bottom, _) = reduce(state, .key(.char("G"), modifiers: []))
+
+        let (up, _) = reduce(bottom, .key(.char("k"), modifiers: []))
+        #expect(up.codePane.scrollOffset == 1)
+        #expect(up.codePane.cursorLine == 1)
+
+        let (marked, _) = reduce(bottom, .key(.char("b"), modifiers: []))
+        #expect(marked.breakpoints[id] == [3])
+    }
+
+    @Test("j, d and f stop at the last line", arguments: ["j", "d", "f"] as [Unicode.Scalar])
+    func downKeysStopAtLastLine(key: Unicode.Scalar) {
+        var (state, _) = codePaneState(code: "a\nb\nc")
+        for _ in 0..<5 {
+            (state, _) = reduce(state, .key(.char(key), modifiers: []))
+        }
+        #expect(state.codePane.scrollOffset == 2)
+        #expect(state.codePane.cursorLine == 2)
+    }
+
+    @Test(":N<Enter> past the end jumps to the last line")
+    func colonJumpPastEnd() {
+        var (state, _) = codePaneState(code: "a\nb\nc")
+        state.codePane.colonCommand = "99"
+        let (next, _) = reduce(state, .key(.enter, modifiers: []))
+        #expect(next.codePane.scrollOffset == 2)
+        #expect(next.codePane.cursorLine == 2)
+    }
+
+    @Test("A source that got shorter: the next key starts from its last line")
+    func keyAfterSourceShrank() {
+        var (state, id) = codePaneState(code: "a\nb\nc")
+        state.codePane.scrollOffset = 20
+        state.codePane.cursorLine = 20
+        let (marked, _) = reduce(state, .key(.char("b"), modifiers: []))
+        #expect(marked.breakpoints[id] == [3])
+        let (up, _) = reduce(state, .key(.char("k"), modifiers: []))
+        #expect(up.codePane.cursorLine == 1)
     }
 
     @Test("Renderer clamps scroll beyond content length to last line")
@@ -205,12 +277,12 @@ struct CodePaneScrollTests {
         #expect(next.codePane.scrollOffset == 20, "f must scroll down fullPageSize (20)")
     }
 
-    @Test("b scrolls up by fullPageSize, clamped to 0")
-    func bScrollsFullPageUp() {
+    @Test("C-b scrolls up by fullPageSize, clamped to 0 (UX-01: b moved to breakpoint-toggle)")
+    func ctrlBScrollsFullPageUp() {
         var (state, _) = codePaneState(code: (1...50).map { "\($0)" }.joined(separator: "\n"))
         state.codePane.scrollOffset = 10
-        let (next, _) = reduce(state, .key(.char("b"), modifiers: []))
-        #expect(next.codePane.scrollOffset == 0, "b from offset 10 clamped to 0 (fullPage=20)")
+        let (next, _) = reduce(state, .key(.char("b"), modifiers: .ctrl))
+        #expect(next.codePane.scrollOffset == 0, "C-b from offset 10 clamped to 0 (fullPage=20)")
     }
 }
 
@@ -372,6 +444,20 @@ struct CodePaneHoverTests {
                 Issue.record("No ^ found in hover text")
             }
         }
+    }
+
+    @Test("The hover row follows a wider gutter and stays inside the pane")
+    func hoverRowWithWideGutter() throws {
+        let code = (1...1000).map { _ in "x" }.joined(separator: "\n")
+        var (state, _) = codePaneState(code: code)
+        state.bottomPane.diagnostics = [
+            Diagnostic(severity: .error, line: 1, column: 5, message: "err", source: .luacheck)
+        ]
+        let pane = computeLayout(size: stdSize, paneLayout: state.paneLayout).codePane
+        let runs = cellRuns(render(state, size: stdSize))
+        let hover = try #require(runs.first { $0.text.contains("^ err") })
+        #expect(hover.text.hasPrefix(String(repeating: " ", count: 10) + "^ err"))
+        #expect(hover.text.count == Int(pane.width) - 2, "The row must not cover the pane border")
     }
 
     @Test("No hover row when cursor is not on a diagnostic line")

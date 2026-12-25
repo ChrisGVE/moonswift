@@ -21,12 +21,12 @@
 // Downstream: EventChannel → Reducer → AppState.highlight → Renderer
 
 import CTreeSitterTOML
+import CTreeSitterYAML
 import Foundation
 import MoonSwiftCore
 import SwiftTreeSitter
 import TreeSitterJSON
 import TreeSitterLua
-import TreeSitterYAML
 
 // MARK: - Highlighter
 
@@ -146,16 +146,18 @@ public final class Highlighter: @unchecked Sendable {
     private func parseAndExtract(id: SourceID, text: String) -> [HighlightSpan] {
         let format = sourceFormat(for: id)
 
-        switch format {
-        case .lua:
-            return parseLua(id: id, text: text)
-        case .json:
-            return parseStructured(id: id, text: text, format: .json)
-        case .yaml:
-            return parseStructured(id: id, text: text, format: .yaml)
-        case .toml:
-            return parseStructured(id: id, text: text, format: .toml)
-        }
+        let spans =
+            switch format {
+            case .lua: parseLua(id: id, text: text)
+            case .json: parseStructured(id: id, text: text, format: .json)
+            case .yaml: parseStructured(id: id, text: text, format: .yaml)
+            case .toml: parseStructured(id: id, text: text, format: .toml)
+            }
+        // The renderer searches the spans by line. The enumeration offset keeps
+        // the capture order within a line, which decides overlaps.
+        return spans.enumerated()
+            .sorted { ($0.element.line, $0.offset) < ($1.element.line, $1.offset) }
+            .map(\.element)
     }
 
     // MARK: - Lua parse path (parseQueue)
@@ -496,7 +498,7 @@ private struct UTF16ToUTF8ColumnMap {
     private let lines: [Substring]
 
     init(text: String) {
-        lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        lines = sourceLines(text)
     }
 
     /// Convert a UTF-16 byte offset on `row` to a Swift character count.

@@ -3,11 +3,11 @@
 ## Usage
 
 ```
-moonswift                   open current directory as a project
-moonswift <dir>             open <dir> as a project root
-moonswift <file.lua>        quick one-off: run/lint a single .lua file
-moonswift --version         print version and exit
-moonswift --help            print this help and exit
+mswift                   open current directory as a project
+mswift <dir>             open <dir> as a project root
+mswift <file.lua>        quick one-off: run/lint a single .lua file
+mswift --version         print version and exit
+mswift --help            print this help and exit
 ```
 
 A bare invocation opens the current working directory as a project root. If
@@ -18,8 +18,13 @@ Passing a directory opens that directory as the project root. The directory
 must contain (or will be offered to contain) a `moonswift.toml`.
 
 Passing a `.lua` file enters **quick-file mode**: the TUI loads that single
-file without a project context. No `moonswift.toml` is read or required. Run
-and lint work normally; structured-file features are unavailable.
+file without a project context. No `moonswift.toml` is read, required or
+written. Run and lint work normally, and `<C-r>` reads the file again. Mocks,
+the structured-file picker, saved pane sizes and the findings of
+lua-language-server need a project. The file can be a symlink: the TUI lists it by
+the name you typed, and `<C-r>` reads the file that it points to now. A save goes
+to the file that was loaded last, also when the symlink has changed since, and the
+TUI keeps showing that file until `<C-r>`.
 
 Only one argument is accepted. Multiple arguments, unknown flags, or
 non-`.lua` file paths all result in exit code 64.
@@ -28,7 +33,7 @@ non-`.lua` file paths all result in exit code 64.
 
 | Flag | Short | Action |
 |------|-------|--------|
-| `--version` | `-V` | Print `moonswift 0.1.0` to stdout and exit 0 |
+| `--version` | `-V` | Print `mswift 0.1.0` to stdout and exit 0 |
 | `--help` | `-h` | Print the usage text to stdout and exit 0 |
 
 ## Exit codes

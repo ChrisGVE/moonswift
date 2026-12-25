@@ -73,6 +73,22 @@ public enum TreeDecoderError: Error, Equatable {
     case tooManyNodes
 }
 
+/// The text shown to the user, through `localizedDescription`.
+extension TreeDecoderError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .jsonMalformed(let reason), .yamlMalformed(let reason), .tomlMalformed(let reason):
+            return reason
+        case .yamlDocumentIndexOutOfRange(let requested, let available):
+            return "document \(requested) requested but only \(available) available"
+        case .nestingTooDeep:
+            return "File nesting too deep (exceeds safe recursion limit)"
+        case .tooManyNodes:
+            return "File too large to browse (node count exceeds safe limit)"
+        }
+    }
+}
+
 // MARK: - Nesting depth limit
 
 /// Safe maximum nesting depth for recursive JSON and YAML decoders.

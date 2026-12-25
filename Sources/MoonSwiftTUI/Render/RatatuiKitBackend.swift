@@ -53,6 +53,9 @@ public final class RatatuiKitBackend: RenderBackend {
     /// Accumulates `cellRun` commands within a frame; flushed once in `flush()`.
     private let cellBuffer = CellBuffer()
 
+    /// Default style of the current frame; painted under everything else.
+    private var frameStyle: CellStyle = .default
+
     // MARK: Init
 
     /// Wraps an already-initialized `Terminal`.
@@ -72,12 +75,14 @@ public final class RatatuiKitBackend: RenderBackend {
     // MARK: Frame lifecycle
 
     public func beginFrame(size: TerminalSize, defaultStyle: CellStyle) throws {
-        // beginFrame has no dedicated FFI entry point — the clear below fills
-        // the role of "reset the frame buffer". Widgets draw on top of it.
-        // A full-screen clear with the default background is the idiomatic
-        // ratatui frame start.
-        let fullRect = Rect(x: 0, y: 0, width: size.cols, height: size.rows)
-        try clearWidget(handle: terminal.rawHandle, rect: fullRect)
+        // Reset the shim's off-screen accumulation buffer for a new frame.
+        // Every widget/cell draw this cycle renders into that buffer; flush()
+        // presents it in a single draw (accumulate-then-present contract).
+        // This replaces the old per-call clearWidget, which was itself a
+        // standalone terminal.draw and part of the black-screen render model.
+        try terminal.beginFrame()
+        frameStyle = defaultStyle
+        try paintBase(rect: Rect(x: 0, y: 0, width: size.cols, height: size.rows))
     }
 
     public func flush() throws {
@@ -107,12 +112,18 @@ public final class RatatuiKitBackend: RenderBackend {
         rect: Rect,
         items: [Span],
         selectedIndex: Int?,
-        title: [Span]
+        title: [Span],
+        highlightStyle: CellStyle
     ) throws {
         let widget = try ListWidget()
         for item in items {
             try widget.appendItem(spans: [item])
         }
+        // Without an explicit highlight style a ratatui List renders the selected
+        // row identically to the rest — `setSelected` alone is invisible. Apply
+        // the focus-aware style so the selection actually shows (focus_bg
+        // background when focused, dim otherwise).
+        try widget.setHighlightStyle(highlightStyle)
         if let idx = selectedIndex {
             try widget.setSelected(Int32(idx))
         } else {
@@ -163,6 +174,8 @@ public final class RatatuiKitBackend: RenderBackend {
 
     public func clear(rect: Rect) throws {
         try clearWidget(handle: terminal.rawHandle, rect: rect)
+        // The shim clears to the terminal's own background, not the theme's.
+        try paintBase(rect: rect)
     }
 
     // MARK: Cell command
@@ -203,6 +216,15 @@ public final class RatatuiKitBackend: RenderBackend {
     }
 
     // MARK: - Private helpers
+
+    /// Gives every cell of `rect` the frame's default colours, so that cells no
+    /// command writes to match the ones that are written.
+    private func paintBase(rect: Rect) throws {
+        guard frameStyle != .default else { return }
+        let widget = try ParagraphWidget()
+        try widget.setStyle(frameStyle)
+        try widget.draw(handle: terminal.rawHandle, rect: rect)
+    }
 
     /// Builds the title-bar display line: left label then right-aligned badges,
     /// eliding badges right-to-left when they do not fit (ux-spec §1.6).

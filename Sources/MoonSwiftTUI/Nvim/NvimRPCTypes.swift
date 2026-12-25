@@ -31,6 +31,22 @@ public enum NvimRPCError: Error, Sendable, Equatable {
     case remoteError(MessagePackValue)
 }
 
+/// The text shown to the user, through `localizedDescription`.
+extension NvimRPCError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .connectionClosed:
+            return "the connection to nvim is closed"
+        case .remoteError(let value):
+            // nvim sends `[type, message]`.
+            if case .array(let parts) = value, case .string(let message)? = parts.last {
+                return message
+            }
+            return "nvim answered with an error: \(value)"
+        }
+    }
+}
+
 // MARK: - Wire protocol value types
 
 /// A thin wrapper for a nvim buffer identifier.

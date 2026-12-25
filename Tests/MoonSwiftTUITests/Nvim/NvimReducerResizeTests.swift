@@ -6,7 +6,8 @@
 //       Covers:
 //         • resize while .nvimPane → stores pending size, arms tick
 //         • resize while .pane(.codePane) → no debounce state set
-//         • resize always updates AppState.terminalSize
+//         • a non-degenerate resize updates AppState.terminalSize; a 0×0
+//           resize is ignored and keeps the last good size
 //         • tick after debounce deadline → emits Effect.nvimResize, clears state
 //         • tick before deadline → no nvimResize emitted
 //         • modeChange in .nvimPane → updates NvimPaneState.mode
@@ -109,7 +110,7 @@ struct NvimReducerResizeTests {
 
     @Test("rapid resize events: latest size wins when debounce fires")
     func rapidResizeLatestSizeWins() {
-        var s = makeResizeNvimPaneState()
+        let s = makeResizeNvimPaneState()
         // First resize.
         let (s1, _) = applyResize(s, .resize(TerminalSize(cols: 90, rows: 25)))
         // Second resize overrides the first.
@@ -118,19 +119,33 @@ struct NvimReducerResizeTests {
         #expect(s2.nvimPendingResize == TerminalSize(cols: 100, rows: 30))
     }
 
-    @Test("0×0 sentinel resize does not set debounce state")
-    func sentinelResizeIgnored() {
-        var s = makeResizeNvimPaneState()
+    @Test("degenerate 0×0 resize does not set debounce state")
+    func degenerateResizeDoesNotArmDebounce() {
+        let s = makeResizeNvimPaneState()
         let (next, _) = applyResize(s, .resize(TerminalSize(cols: 0, rows: 0)))
         #expect(next.nvimPendingResize == nil)
     }
 
+    /// A degenerate 0×0 resize must NOT overwrite the last good terminal size:
+    /// the renderer always needs valid dimensions, and crossterm can emit a
+    /// transient 0×0 on first input (E2E first-keystroke-quit regression).
+    @Test("0×0 resize keeps the prior terminalSize")
+    func zeroSizeResizeKeepsPriorTerminalSize() {
+        let s = makeResizeCodePaneState()  // seeded terminalSize 120×40
+        let prior = s.terminalSize
+        let (next, _) = applyResize(s, .resize(TerminalSize(cols: 0, rows: 0)))
+        #expect(next.terminalSize == prior, "Degenerate resize must not clobber the last good size")
+    }
+
     // MARK: Debounce tick firing
 
-    @Test("tick after deadline emits nvimResize(size) and clears pending state")
+    /// The effect carries the size of the area nvim is drawn in, not the
+    /// terminal size (exact value: NvimPaneGeometryTests).
+    @Test("tick after deadline emits nvimResize and clears pending state")
     func tickAfterDeadlineFiresResize() {
         var s = makeResizeNvimPaneState()
         let size = TerminalSize(cols: 100, rows: 30)
+        s.terminalSize = size  // `.resize` sets both
         s.nvimPendingResize = size
         s.nvimResizeDeadline = Date(timeIntervalSinceNow: -1.0)  // already expired
 
@@ -138,7 +153,7 @@ struct NvimReducerResizeTests {
         #expect(next.nvimPendingResize == nil, "Pending resize cleared after fire")
         #expect(next.nvimResizeDeadline == nil, "Deadline cleared after fire")
         let hasNvimResize = effects.contains {
-            if case .nvimResize(let sz) = $0 { return sz == size }
+            if case .nvimResize(let sent) = $0 { return sent.cols < size.cols && sent.rows < size.rows }
             return false
         }
         #expect(hasNvimResize, "nvimResize effect expected after debounce expires")

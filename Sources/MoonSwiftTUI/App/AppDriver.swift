@@ -77,6 +77,18 @@ public final class AppDriver: @unchecked Sendable {
     /// when nil the skeleton no-ops.
     private let sourceStore: SourceStore?
 
+    /// The long-lived session engine for mock/debug runs (P2 F5.0/F6.1).
+    ///
+    /// When non-nil, `Effect.debugRun` dispatches to `runForDebug` and
+    /// `Effect.stopDebug` delivers stop commands. When nil the skeleton posts
+    /// a synthetic `debugFinished(.cancelled)` immediately (same skeleton pattern
+    /// as `runService`). Production code injects a live `SessionEngine`.
+    let sessionEngine: (any SessionEngineProtocol)?
+
+    /// The latest debug run and its Task, kept so a stop reaches a run whose
+    /// session the engine does not know yet. UI thread only.
+    var debugRun: (id: DebugSessionID, task: Task<Void, Never>)?
+
     // MARK: Output coalescer (run-scoped)
 
     /// The active Coalescer for the current run, or nil when no run is in progress.
@@ -105,6 +117,18 @@ public final class AppDriver: @unchecked Sendable {
     /// UI-thread-only — the access modifier does not enforce this, the driver's
     /// single-threaded execution model does.
     var nvimSession: NvimSession?
+
+    // MARK: LuaLS client (P3 F7b, ARCHITECTURE.md §7.3)
+
+    /// Factory for the optional lua-language-server client. `nil` in skeleton /
+    /// test mode, so `.spawnLuaLS` / `.lualsSync` are no-ops; production
+    /// (Main.swift) injects `{ LuaLSClient() }`. A fresh client is built on each
+    /// project load (the prior one is torn down first).
+    let makeLuaLSClient: (@Sendable () -> LuaLSClient)?
+
+    /// The live lua-language-server client, or `nil` when none is running.
+    /// Read/written on the UI thread only (driver single-thread model).
+    var lualsClient: LuaLSClient?
 
     // MARK: Nvim cleanup Task handle (CR-003)
 
@@ -163,6 +187,7 @@ public final class AppDriver: @unchecked Sendable {
     ///   - runService: Optional `RunService` for real Lua execution. Nil = skeleton.
     ///   - lintService: Optional `LintService` for real linting. Nil = skeleton.
     ///   - sourceStore: Optional `SourceStore` for real file loading. Nil = skeleton.
+    ///   - sessionEngine: Optional `SessionEngineProtocol` for debug/mock runs. Nil = skeleton.
     public init(
         channel: EventChannel,
         pump: EventPump,
@@ -173,8 +198,11 @@ public final class AppDriver: @unchecked Sendable {
         seed: AppState,
         runService: (any RunServiceProtocol)? = nil,
         lintService: (any LintServiceProtocol)? = nil,
-        sourceStore: SourceStore? = nil
+        sourceStore: SourceStore? = nil,
+        sessionEngine: (any SessionEngineProtocol)? = nil,
+        makeLuaLSClient: (@Sendable () -> LuaLSClient)? = nil
     ) {
+        self.makeLuaLSClient = makeLuaLSClient
         self.channel = channel
         self.pump = pump
         self.tickSource = tickSource
@@ -185,6 +213,7 @@ public final class AppDriver: @unchecked Sendable {
         self.runService = runService
         self.lintService = lintService
         self.sourceStore = sourceStore
+        self.sessionEngine = sessionEngine
     }
 
     // MARK: Run
@@ -198,23 +227,32 @@ public final class AppDriver: @unchecked Sendable {
     public func run() -> Int32 {
         // Fire the .appStarted event to kick off source loading and pre-warm.
         channel.post(.appStarted)
+        // The terminal size queued by Main.swift comes first in the same batch.
+        // Counting this moment as a render keeps the flood guard from drawing
+        // between the two, which showed a frame without the project's sources.
+        lastRenderTime = Date()
 
         while quitCode == nil {
             let events = channel.waitAndDrainAll()
             for event in events {
-                // Track terminal size from resize events so renderNow() always
-                // has the current dimensions. Updated before the reduce call so
-                // the renderer sees the new size immediately on the same frame.
+                // Track terminal size from non-degenerate resize events so
+                // renderNow() always has the current dimensions. Updated before
+                // the reduce call so the renderer sees the new size on the same
+                // frame; a 0×0 resize is ignored here (and in reduceResize) so the
+                // last good size is kept.
                 //
-                // CR-019: EventPump posts resize(0,0) as a sentinel when the
+                // CR-019 (revised): EventPump posts `.terminalClosed` when the
                 // terminal source throws (closed TTY / SIGHUP). Treat it as a
-                // clean EOF quit so the loop exits gracefully instead of
-                // looping forever on an unresponsive channel.
-                if case .resize(let size) = event {
-                    if size.cols == 0 && size.rows == 0 {
-                        quitCode = 0
-                        break
-                    }
+                // clean EOF quit so the loop exits gracefully instead of looping
+                // forever on an unresponsive channel. A genuine content resize of
+                // 0×0 is NOT fatal — it flows into reduce and is ignored there
+                // (reduceResize keeps the last good size). Conflating the two was
+                // the E2E first-keystroke-quit bug.
+                if case .terminalClosed = event {
+                    quitCode = 0
+                    break
+                }
+                if case .resize(let size) = event, size.cols > 0, size.rows > 0 {
                     currentSize = size
                 }
 
@@ -291,7 +329,8 @@ public final class AppDriver: @unchecked Sendable {
 
         case .cancelRun:
             runService?.cancel()
-        // Skeleton: no-op.
+            sessionEngine?.cancelRun()  // F5.4/#44: cancel a mock-aware session run too.
+        // Skeleton (no service): no-op.
 
         case .syntaxPrePass(let fragment):
             executeSyntaxPrePass(fragment)
@@ -319,6 +358,12 @@ public final class AppDriver: @unchecked Sendable {
 
         case .saveDesignations(let designations, let sourcePath):
             executeSaveDesignations(designations, sourcePath: sourcePath)
+
+        case .persistSplitRatios(let navigatorSplit, let bottomSplit):
+            executePersistSplitRatios(navigatorSplit: navigatorSplit, bottomSplit: bottomSplit)
+
+        case .saveMockStore(let mocks):
+            executeSaveMockStore(mocks)
 
         case .loadPickerTree(let id, let projectRoot):
             // Short: one-liner Task dispatch (CR-013 [channel] capture).
@@ -360,6 +405,9 @@ public final class AppDriver: @unchecked Sendable {
         case .nvimInput(let keyNotation):
             executeNvimInput(keyNotation)
 
+        case .nvimPaste(let text):
+            executeNvimPaste(text)
+
         case .nvimDetach:
             executeNvimDetach()
 
@@ -387,13 +435,59 @@ public final class AppDriver: @unchecked Sendable {
                 editedText: editedText,
                 fragment: fragment
             )
+
+        // MARK: Debug effects (P2 F6.1, ARCHITECTURE.md §10.9)
+        // Bodies extracted to AppDriver+DebugEffects.swift.
+
+        case .debugRun(let id, let fragment, let breakpoints):
+            executeDebugRun(id, fragment, breakpoints: breakpoints)
+
+        case .stopDebug(let sessionID):
+            executeStopDebug(sessionID)
+
+        case .sendDebugCommand(let sessionID, let command):
+            executeSendDebugCommand(sessionID, command)
+
+        case .requestGlobals(let sessionID):
+            executeRequestGlobals(sessionID)
+
+        // MARK: Lua invocation effect (P2 F5.3, ARCH-R7-01)
+        // Body extracted to AppDriver+InvokeEffects.swift.
+
+        case .invokeLuaCall(let expression):
+            executeInvokeLuaCall(expression)
+
+        // MARK: Completion/hover effects (P3 F7a.2)
+        // Bodies extracted to AppDriver+CompletionEffects.swift.
+
+        case .queryCompletions(let prefix, let liveMocks, let tomlProbed):
+            executeQueryCompletions(prefix: prefix, liveMocks: liveMocks, tomlProbed: tomlProbed)
+
+        case .queryHover(let symbolName, let liveMocks, let tomlProbed):
+            executeQueryHover(symbolName: symbolName, liveMocks: liveMocks, tomlProbed: tomlProbed)
+
+        // MARK: LuaLS effects (P3 F7b)
+        // Bodies extracted to AppDriver+LuaLSEffects.swift.
+
+        case .spawnLuaLS:
+            executeSpawnLuaLS()
+
+        case .lualsSync(let fragment):
+            executeLualsSync(fragment)
         }
     }
 
     // MARK: Effect helpers — core services
 
-    /// Dispatch a run to the live `RunService`, or post a synthetic result in skeleton mode.
+    /// Dispatch a run. With a session engine present (production, F5.4/#44) the run
+    /// goes through the mock-aware `sessionRun` so declared mocks are injected and
+    /// post-run live state is available; otherwise it falls back to the P1
+    /// `RunService` (tests/skeleton).
     private func executeRun(_ fragment: LuaSourceFragment, config: RunConfig) {
+        if let engine = sessionEngine {
+            executeSessionRun(fragment, config: config, engine: engine)
+            return
+        }
         if let svc = runService {
             // Dispatch to the real RunService on a background Task.
             // Capture coalescer, channel, and svc explicitly — all Sendable.
@@ -406,11 +500,46 @@ public final class AppDriver: @unchecked Sendable {
                     output: { line in coalescer.onOutput(line) }
                 )
                 coalescer.finish()
-                channel.post(.runFinished(Self.appOutcome(from: outcome)))
+                channel.post(.runFinished(RunOutcome(outcome)))
             }
         } else {
             // Skeleton: post a synthetic .done immediately.
             channel.post(.runFinished(.done(value: nil, duration: .zero)))
+        }
+    }
+
+    /// Run `fragment` through the mock-aware session engine (F5.4/#44).
+    ///
+    /// Lifecycle per run (RQ3 "implicit end-session on a new run"): tear down any
+    /// prior session, start a fresh one installing the current `mockStore`, run,
+    /// then snapshot `liveState()` so the navigator's Mock Environment shows the
+    /// post-run live values. Output reaches the Output tab via the engine's
+    /// `onOutput` sink (wired in Main.swift → `channel.post(.runOutput)`). The
+    /// engine enforces the instruction + wall-clock limits and honours `cancelRun`.
+    private func executeSessionRun(
+        _ fragment: LuaSourceFragment,
+        config: RunConfig,
+        engine: any SessionEngineProtocol
+    ) {
+        let mocks = state.mockStore
+        let stoppedDebugRun = debugRun?.task
+        Task { [channel] in
+            // A debug run that `x` stopped may still be ending. Its session calls
+            // must not mix with the ones below.
+            await stoppedDebugRun?.value
+            await engine.endSession()
+            do {
+                try await engine.startSession(config: config, mocks: mocks)
+            } catch {
+                channel.post(
+                    .runFinished(.engineError("Failed to start session: \(error.localizedDescription)")))
+                return
+            }
+            let outcome = await engine.sessionRun(fragment)
+            channel.post(.runFinished(RunOutcome(outcome)))
+            // Post-run introspection snapshot for the Mock Environment live state.
+            let live = await engine.liveState()
+            channel.post(.mockLiveStateReady(live))
         }
     }
 
@@ -445,14 +574,21 @@ public final class AppDriver: @unchecked Sendable {
                     let diags = try await svc.lint(fragment, knownGlobals: globals)
                     channel.post(.lintFinished(diags))
                 } catch {
-                    // Engine not ready or internal failure — post empty diagnostics
-                    // so the reducer can clear the .running lint state.
-                    channel.post(.lintFinished([]))
+                    channel.post(Self.lintFailureEvent(for: error))
                 }
             }
         } else {
             channel.post(.lintFinished([]))
         }
+    }
+
+    /// The event for a lint pass that failed. An empty `.lintFinished` would
+    /// tell the user that the file has no problems (ux-spec §4.2).
+    static func lintFailureEvent(for error: any Error) -> AppEvent {
+        if case LintServiceError.engineFailed(let reason) = error {
+            return .lintEngineFailed(reason)
+        }
+        return .lintEngineFailed(String(describing: error))
     }
 
     /// Prewarm the lint engine in the background; posts `.lintEngineReady`,
@@ -490,27 +626,38 @@ public final class AppDriver: @unchecked Sendable {
 
     /// Trigger a full project source-file load via the `SourceStore`.
     ///
-    /// Derives the project root and entry list from the current state. If the
-    /// project is not yet loaded (e.g. quickFile mode) the reducer will not emit
-    /// this effect, so no guard is needed here beyond the store availability check.
+    /// Derives the project root and entry list from the current state. Without a
+    /// project or a quick file there are no entries, and nothing is loaded.
     private func executeLoadSources() {
-        guard let store = sourceStore,
-            let projectDir = projectDirectoryURL(),
-            case .loaded(let projectFile, _) = state.project
-        else { return }
-        store.loadAll(entries: projectFile.sources, projectRoot: projectDir)
+        guard let store = sourceStore, let projectDir = projectDirectoryURL() else { return }
+        if case .quickFile(let url) = state.launch {
+            store.loadQuickFile(at: url, as: Self.quickFileID(url))
+            return
+        }
+        store.loadAll(entries: state.sourceEntries, projectRoot: projectDir)
     }
 
     /// Reload a single source entry identified by `id` via the `SourceStore`.
-    private func executeLoadSource(id: SourceID) {
+    ///
+    /// In quick-file mode this reads the loaded file again and does not follow a
+    /// symlink that has changed since. The reload comes after a save, while nvim
+    /// may still show that file: with the text of another file as the source, the
+    /// next save would overwrite the other file. `<C-r>` follows the symlink.
+    func executeLoadSource(id: SourceID) {
+        if case .quickFile = state.launch {
+            if case .loaded(let fragment) = state.sources[id] {
+                sourceStore?.loadQuickFile(at: fragment.provenance.file, as: id)
+            } else {
+                executeLoadSources()
+            }
+            return
+        }
         guard let store = sourceStore,
             let projectDir = projectDirectoryURL(),
-            case .loaded(let projectFile, _) = state.project
+            // Find the matching entry and load it as a one-element batch.
+            let entry = state.sourceEntries.first(where: { $0.path == id.path })
         else { return }
-        // Find the matching entry and load it as a one-element batch.
-        if let entry = projectFile.sources.first(where: { $0.path == id.path }) {
-            store.loadAll(entries: [entry], projectRoot: projectDir)
-        }
+        store.loadAll(entries: [entry], projectRoot: projectDir)
     }
 
     /// Cancel in-flight source loads and start a fresh project load from `url`.
@@ -552,8 +699,7 @@ public final class AppDriver: @unchecked Sendable {
             channel.post(.designationsSaved)
             return
         }
-        let updatedFile = Self.applyDesignations(
-            designations, sourcePath: sourcePath, to: projectFile)
+        let updatedFile = projectFile.designating(designations, inSourceAt: sourcePath)
         let fileURL = projectDir.appendingPathComponent(ProjectStore.fileName)
         Task { [channel] in
             do {
@@ -566,6 +712,54 @@ public final class AppDriver: @unchecked Sendable {
                     source: .projectConfig
                 )
                 channel.post(.projectMalformed(diag))
+            }
+        }
+    }
+
+    /// Execute `Effect.persistSplitRatios` (F5.6) — write the navigator/bottom
+    /// split ratios into `[settings]`, preserving every other key.
+    ///
+    /// Mirrors `executeSaveDesignations`: rebuild the loaded `ProjectFile` with an
+    /// updated `SettingsConfig` and `ProjectStore.save` it (decode-modify-encode,
+    /// so unknown keys survive). Fire-and-forget on success; a save failure is
+    /// logged but never disrupts the live layout (the in-memory split already
+    /// applied). No-op without a loaded project + project directory.
+    private func executePersistSplitRatios(navigatorSplit: Double, bottomSplit: Double) {
+        guard let projectDir = projectDirectoryURL(),
+            case .loaded(let projectFile, _) = state.project
+        else { return }
+
+        let updatedSettings = SettingsConfig(
+            theme: projectFile.settings.theme,
+            navigatorSplit: navigatorSplit,
+            bottomSplit: bottomSplit
+        )
+        let updatedFile = projectFile.replacing(settings: updatedSettings)
+
+        let fileURL = projectDir.appendingPathComponent(ProjectStore.fileName)
+        Task {
+            do {
+                try ProjectStore.save(updatedFile, to: fileURL)
+            } catch {
+                Logger.shared.error("Could not persist split ratios: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Execute `Effect.saveMockStore` (F5.4) — write the mock definitions into
+    /// `[[mock.*]]`, preserving every other key (mirrors `executePersistSplitRatios`).
+    private func executeSaveMockStore(_ mocks: MockStore) {
+        guard let projectDir = projectDirectoryURL(),
+            case .loaded(let projectFile, _) = state.project
+        else { return }
+
+        let updatedFile = projectFile.replacing(mocks: mocks)
+        let fileURL = projectDir.appendingPathComponent(ProjectStore.fileName)
+        Task {
+            do {
+                try ProjectStore.save(updatedFile, to: fileURL)
+            } catch {
+                Logger.shared.error("Could not save mock definitions: \(error.localizedDescription)")
             }
         }
     }
@@ -618,6 +812,18 @@ public final class AppDriver: @unchecked Sendable {
             }
             sema.wait()
             nvimCleanupTask = nil
+        }
+        // F7b: terminate the lua-language-server child so it never orphans. Block
+        // briefly on the async teardown — the child is SIGTERM'd synchronously
+        // inside it, mirroring the nvim cleanup await above.
+        if let client = lualsClient {
+            lualsClient = nil
+            let sema = DispatchSemaphore(value: 0)
+            Task {
+                await client.teardown()
+                sema.signal()
+            }
+            sema.wait()
         }
         pump.stop()
         tickSource.stop()
@@ -761,20 +967,6 @@ public final class AppDriver: @unchecked Sendable {
                 )
             }
             return .pickerTreeReady(id, tree: tree, errorMessage: nil)
-        } catch let e as TreeDecoderError {
-            let msg: String
-            switch e {
-            case .jsonMalformed(let r): msg = r
-            case .yamlMalformed(let r): msg = r
-            case .tomlMalformed(let r): msg = r
-            case .yamlDocumentIndexOutOfRange(let req, let avail):
-                msg = "document \(req) requested but only \(avail) available"
-            case .nestingTooDeep:
-                msg = "File nesting too deep (exceeds safe recursion limit)"
-            case .tooManyNodes:
-                msg = "File too large to browse (node count exceeds safe limit)"
-            }
-            return .pickerTreeReady(id, tree: nil, errorMessage: msg)
         } catch {
             return .pickerTreeReady(id, tree: nil, errorMessage: error.localizedDescription)
         }
@@ -806,10 +998,14 @@ public final class AppDriver: @unchecked Sendable {
     /// `jsonpath` and `document` fields are taken directly from the provenance
     /// so the ID matches the key already present in `AppState.sources`.
     ///
+    /// In quick-file mode there is one source, listed under the name the user
+    /// typed; the provenance names the file behind a symlink.
+    ///
     /// Called on the UI thread before dispatching write-back Tasks so that
     /// navigator-cursor moves during the async edit do not retarget the post-write
     /// reload (CR-023).
-    static func sourceID(for fragment: LuaSourceFragment, projectRoot: URL) -> SourceID {
+    func sourceID(for fragment: LuaSourceFragment, projectRoot: URL) -> SourceID {
+        if case .quickFile(let url) = state.launch { return Self.quickFileID(url) }
         let filePath = fragment.provenance.file.path
         let rootPath = projectRoot.path
         let relPath: String
@@ -825,10 +1021,26 @@ public final class AppDriver: @unchecked Sendable {
         )
     }
 
+    /// The ID of the one source of quick-file mode.
+    private static func quickFileID(_ url: URL) -> SourceID {
+        SourceID(path: url.lastPathComponent)
+    }
+
+    /// The directory a save of `fragment` must stay inside.
+    ///
+    /// In quick-file mode this is the directory of the file that was loaded. A
+    /// symlink may point elsewhere by now, and the edit belongs to the loaded file.
+    func saveRoot(for fragment: LuaSourceFragment) -> URL? {
+        if case .quickFile = state.launch {
+            return fragment.provenance.file.deletingLastPathComponent()
+        }
+        return projectDirectoryURL()
+    }
+
     /// Returns the project root directory URL derived from the current launch mode.
     ///
     /// - `.project(url)` → `url` (the directory itself).
-    /// - `.quickFile(url)` → the file's containing directory.
+    /// - `.quickFile(url)` → the directory of the file, behind a symlink too.
     /// - `.empty` → nil (no project context).
     ///
     /// Called on the UI thread when dispatching source / project effects.
@@ -837,37 +1049,9 @@ public final class AppDriver: @unchecked Sendable {
         case .project(let dir):
             return dir
         case .quickFile(let fileURL):
-            return fileURL.deletingLastPathComponent()
+            return fileURL.resolvingSymlinksInPath().deletingLastPathComponent()
         case .empty:
             return nil
-        }
-    }
-
-    /// Maps a `CoreRunOutcome` to the TUI-layer `RunOutcome`.
-    ///
-    /// The two enums are structurally identical but live in different layers
-    /// (MoonSwiftCore vs. MoonSwiftTUI) to avoid the core importing TUI types.
-    /// This mapper is the single cross-layer translation point. Associated
-    /// values on `CoreLimitKind` (the configured limit thresholds) are forwarded
-    /// directly to `LimitKind` so `buildRunFooter` can format the ux-spec §6.3
-    /// strings: `instruction limit exceeded (N instructions)` / `wall-clock
-    /// limit exceeded (Xms)`.
-    private static func appOutcome(from core: CoreRunOutcome) -> RunOutcome {
-        switch core {
-        case .done(let value, let duration):
-            return .done(value: value, duration: duration)
-        case .error(let diag, let traceback):
-            // CoreRunOutcome.error carries traceback as String?; RunOutcome expects [String].
-            return .error(diag, traceback: traceback.map { [$0] } ?? [])
-        case .cancelled:
-            return .cancelled
-        case .limitExceeded(let kind):
-            switch kind {
-            case .instructions(let count):
-                return .limitExceeded(kind: .instructions(count: count))
-            case .wallClock(let durationMs):
-                return .limitExceeded(kind: .wallClock(durationMs: durationMs))
-            }
         }
     }
 
@@ -886,38 +1070,5 @@ public final class AppDriver: @unchecked Sendable {
         case .unsupportedVersion(let file, let diags):
             return .projectUnsupportedVersion(file, diagnostics: diags)
         }
-    }
-
-    /// Applies updated `[FieldDesignation]` to the matching source entry in
-    /// `projectFile`, returning a new `ProjectFile` with the designations merged.
-    ///
-    /// The target entry is identified by `sourcePath` — the project-relative
-    /// file path that the picker was browsing. Matching by path is correct for
-    /// both the common first-use case (entry has zero prior fields) and the
-    /// subsequent edit case (entry already has fields). The previous field-overlap
-    /// strategy silently no-oped when the entry had no prior designations.
-    ///
-    /// This is the write-back path for the picker modal save (ux-spec §3.6): when
-    /// the user confirms marks, the reducer emits `Effect.saveDesignations` and the
-    /// AppDriver calls this helper to build the updated file before persisting it.
-    private static func applyDesignations(
-        _ designations: [FieldDesignation],
-        sourcePath: String,
-        to projectFile: ProjectFile
-    ) -> ProjectFile {
-        // Replace fields only on the entry whose path matches the picker's source.
-        // All other entries are left exactly as-is.
-        let updatedSources = projectFile.sources.map { entry -> SourceEntry in
-            guard entry.path == sourcePath else { return entry }
-            return SourceEntry(path: entry.path, fields: designations)
-        }
-
-        return ProjectFile(
-            luaVersion: projectFile.luaVersion,
-            sources: updatedSources,
-            run: projectFile.run,
-            lint: projectFile.lint,
-            settings: projectFile.settings
-        )
     }
 }

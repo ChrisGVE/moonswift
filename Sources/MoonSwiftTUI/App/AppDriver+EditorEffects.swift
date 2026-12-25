@@ -8,12 +8,12 @@
 //
 // Methods:
 //   spawnEditorFallbackAndWait(_:) — $EDITOR fallback loop (ARCHITECTURE §10.8)
-//   syntaxErrorCommentBlock(_:)    — normative comment format (ux-spec §7.3)
 //   spawnEditorAndWait(url:)       — pump-park / suspend / spawn / resume
 //   yankToPasteboard(_:)           — pbcopy clipboard write
 //
 // Upstream: AppDriver.executeSingle (Effect arms .spawnEditor, .yank,
 //           .spawnEditorFallback), AppDriver+NvimEffects.swift
+// Uses: AppDriver+SyntaxErrorBlock.swift (the comment block of the syntax loop)
 // Downstream: EventChannel (posts AppEvent results)
 
 import Darwin
@@ -39,21 +39,40 @@ extension AppDriver {
     /// 2. Cap content at `structuredFileSizeLimit` before the pre-pass.
     /// 3. Syntax loop (ux-spec §7.3 §7):
     ///    a. Spawn `$EDITOR <path>` via `spawnEditorAndWait` mechanics
-    ///       (pump-park, terminal suspend/resume). Returns immediately on no `$EDITOR`.
+    ///       (pump-park, terminal suspend/resume). When no editor could be opened
+    ///       (`$EDITOR` unset or invalid) the sequence ends here: looping would
+    ///       annotate the same unedited file again and again.
     ///    b. Read the edited bytes from the temp file (or the file directly).
-    ///    c. Run `LintService.syntaxPrePass`. On error: inject the normative
-    ///       comment block at the top of the file and loop back to (a). On success:
-    ///       break.
-    /// 4. Dispatch `WriteBackCoordinator.write(…lintService:…)` in a background
-    ///    `Task`, posting the appropriate `AppEvent` on completion — same events
-    ///    as `Effect.writeBack` (writeBackSucceeded / writeBackFailed /
+    ///    c. Take out the comment block of the previous pass, then run
+    ///       `LintService.syntaxPrePass`. On error: inject the normative comment
+    ///       block at the top of the file and loop back to (a) — unless the user
+    ///       deleted the previous block, which force-accepts the text, or saved
+    ///       nothing, which cancels the edit. On success: break.
+    /// 4. Whole `.lua` file: post `.writeBackSucceeded`, which reloads the source.
+    ///    The editor has already saved the file, so there is nothing to write and
+    ///    no hash to compare: the edit itself always changes the hash.
+    ///    Structured-file fragment: dispatch
+    ///    `WriteBackCoordinator.write(…lintService:…)` in a background `Task`,
+    ///    posting the appropriate `AppEvent` on completion — same events as
+    ///    `Effect.writeBack` (writeBackSucceeded / writeBackFailed /
     ///    conflictDetected).
     ///
     /// Must be called from the UI thread (render/terminal-class, same constraint as
     /// `spawnEditorAndWait`).
-    func spawnEditorFallbackAndWait(fragment: LuaSourceFragment) {
+    /// - Parameter runEditor: the per-iteration "open the editor on this file"
+    ///   step. Defaults to the real `spawnEditorAndWait` (pump-park, terminal
+    ///   suspend/resume, `$EDITOR` spawn). Tests inject a closure that mutates
+    ///   the file in place to simulate the user editing, so the reopen loop can
+    ///   be driven without a real `$EDITOR` or TTY (P4 audit gap #5). Returns
+    ///   `false` when no editor was opened.
+    func spawnEditorFallbackAndWait(
+        fragment: LuaSourceFragment,
+        runEditor: ((URL) -> Bool)? = nil
+    ) {
+        let editStep: (URL) -> Bool = runEditor ?? { [self] url in spawnEditorAndWait(url: url) }
+
         // Resolve the project root early; no-op if unavailable.
-        guard let projectRoot = projectDirectoryURL() else {
+        guard let projectRoot = saveRoot(for: fragment) else {
             channel.post(.writeBackFailed(.ioFailure("Project root unavailable")))
             return
         }
@@ -124,9 +143,9 @@ extension AppDriver {
         // Skeleton path: if no lint service is injected, skip the pre-pass loop
         // and post synthetic success immediately (same skeleton contract as writeBack).
         guard let lint = lintService else {
-            spawnEditorAndWait(url: editURL)
+            guard editStep(editURL) else { return }
             // CR-023 skeleton path: use fragment-derived SourceID, not state.selection.
-            let fragmentID = Self.sourceID(for: fragment, projectRoot: projectRoot)
+            let fragmentID = sourceID(for: fragment, projectRoot: projectRoot)
             Task { [channel] in
                 channel.post(.writeBackSucceeded(fragmentID))
             }
@@ -137,13 +156,37 @@ extension AppDriver {
         // Each iteration: park/suspend/spawn/resume (via spawnEditorAndWait),
         // read file, syntax pre-pass. On error: inject comment block and loop.
         // On success: break and dispatch write-back.
+        var injectedBlock: String?
+        var closedUnchanged = 0
+        // The text without the block, as it was when the editor opened.
+        var openedText = fragment.code
         while true {
-            spawnEditorAndWait(url: editURL)
+            // No editor opened: spawnEditorAndWait has set the transient that says
+            // why. Leave the file as it was.
+            let openedData = try? Data(contentsOf: editURL)
+            guard editStep(editURL) else {
+                if injectedBlock != nil, !isStructured {
+                    try? Data(openedText.utf8).write(to: editURL, options: .atomic)
+                    channel.post(.writeBackSucceeded(sourceID(for: fragment, projectRoot: projectRoot)))
+                }
+                return
+            }
 
             // Read the edited bytes from the temp file (or the source file).
             let editedText: String
+            var blockKept = false
             do {
-                let data = try Data(contentsOf: editURL)
+                var data = try Data(contentsOf: editURL)
+                closedUnchanged = data == openedData ? closedUnchanged + 1 : 0
+                // The block is MoonSwift's message, not part of the edit. A source
+                // file loses it before anything below can end the round trip.
+                if let injectedBlock,
+                    let clean = Self.removingBlock(injectedBlock, from: data, opened: Data(openedText.utf8))
+                {
+                    blockKept = true
+                    data = clean
+                    if !isStructured { try clean.write(to: editURL, options: .atomic) }
+                }
                 // Cap at structuredFileSizeLimit before the pre-pass.
                 if data.count > structuredFileSizeLimit {
                     channel.post(.writeBackFailed(.ioFailure("Edited text exceeds size limit")))
@@ -165,13 +208,22 @@ extension AppDriver {
                 return
             }
 
-            // Syntax pre-pass.
-            let prePassFrag = LuaSourceFragment(code: editedText, provenance: fragment.provenance)
-            if let diag = lint.syntaxPrePass(prePassFrag) {
+            let blockDeleted = injectedBlock != nil && !blockKept
+
+            // Syntax pre-pass, with two empty lines in the place of the block, so that
+            // every line number in the message is the one the editor will show.
+            let prePassFrag = LuaSourceFragment(
+                code: Self.blockLinesPlaceholder + editedText, provenance: fragment.provenance)
+            let diag = blockDeleted ? nil : lint.syntaxPrePass(prePassFrag)
+            // Closed without saving: the user gave up, or the editor does not wait
+            // (`code` without `-w`). Once an edit was saved it takes two in a row,
+            // because the text of a field is lost with the temporary file.
+            let cancelled = diag != nil && closedUnchanged >= (injectedBlock != nil ? 2 : 1)
+            if let diag, !cancelled {
                 // Error: inject normative comment block (ux-spec §7.3) at the top
                 // of the temp file, then loop back to open the editor again.
                 let commentBlock = Self.syntaxErrorCommentBlock(diag)
-                let newText = commentBlock + editedText
+                let newText = Self.matchingLineEnds(of: editedText, in: commentBlock) + editedText
                 do {
                     try Data(newText.utf8).write(to: editURL, options: .atomic)
                 } catch {
@@ -181,22 +233,42 @@ extension AppDriver {
                     )
                     return
                 }
+                injectedBlock = commentBlock
+                openedText = editedText
                 // Loop: re-open the editor with the annotated file.
                 continue
             }
 
-            // Syntax clean — dispatch WriteBackCoordinator.write on a background Task.
-            let capturedText = editedText
-            let capturedFragment = fragment
+            if cancelled {
+                state.transient = TransientMessage(text: "Edit cancelled: the syntax error is still there.")
+                tickSource.arm(interval: TickInterval.transientExpiry)
+                if isStructured { return }
+            }
+
             // CR-023: use fragment-derived SourceID, not state.selection.
-            let fragmentID = Self.sourceID(for: fragment, projectRoot: projectRoot)
+            let fragmentID = sourceID(for: fragment, projectRoot: projectRoot)
+
+            // Whole .lua file: the editor saved the source itself — only the
+            // reload is left. It shows whatever is on disk, so a change made by
+            // another program is neither hidden nor overwritten.
+            guard isStructured else {
+                channel.post(.writeBackSucceeded(fragmentID))
+                return
+            }
+
+            // Syntax clean — dispatch WriteBackCoordinator.write on a background Task.
+            // Editors end a file with a newline; a value that had none keeps none, as
+            // in the nvim pane (NvimBufferText).
+            let capturedText = Self.droppingAddedNewline(from: editedText, loaded: fragment.code)
+            let capturedFragment = fragment
             Task { [channel] in
                 let result = await WriteBackCoordinator.write(
                     fragment: capturedFragment,
                     editedText: capturedText,
                     projectRoot: projectRoot,
                     lintService: lint,
-                    force: false
+                    force: false,
+                    acceptSyntaxErrors: blockDeleted
                 )
                 switch result.outcome {
                 case .success:
@@ -224,20 +296,12 @@ extension AppDriver {
         }
     }
 
-    // MARK: Normative comment block
-
-    /// Build the normative comment block injected at the top of a temp file when
-    /// the syntax pre-pass fails (ux-spec §7.3, snapshot-tested exact format).
-    ///
-    /// Format (two lines, terminated by newline):
-    /// ```lua
-    /// -- SYNTAX ERROR: <message> (line N)
-    /// -- Fix the error above, then save to continue. Delete this block to force-accept.
-    /// ```
-    static func syntaxErrorCommentBlock(_ diag: Diagnostic) -> String {
-        "-- SYNTAX ERROR: \(diag.message) (line \(diag.line))\n"
-            + "-- Fix the error above, then save to continue."
-            + " Delete this block to force-accept.\n"
+    /// `text` without its final line end (LF or CRLF) when `loaded` had none.
+    static func droppingAddedNewline(from text: String, loaded: String) -> String {
+        guard loaded.utf8.last != 0x0A, text.utf8.last == 0x0A else { return text }
+        var bytes = text.utf8.dropLast()
+        if bytes.last == 0x0D, loaded.utf8.last != 0x0D { bytes = bytes.dropLast() }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     // MARK: Editor spawn
@@ -261,7 +325,11 @@ extension AppDriver {
     /// without touching the pump or the terminal.
     ///
     /// Must be called from the UI thread (render/terminal-class).
-    func spawnEditorAndWait(url: URL) {
+    ///
+    /// - Returns: `true` when the editor ran and exited; `false` when none was
+    ///   opened.
+    @discardableResult
+    func spawnEditorAndWait(url: URL) -> Bool {
         // Guard: $EDITOR must be set. The exact transient string is normative
         // (ux-spec.md §6.4 — "No $EDITOR" entry).
         guard let editor = ProcessInfo.processInfo.environment["EDITOR"],
@@ -270,7 +338,7 @@ extension AppDriver {
             let msg = "$EDITOR is not set. Set it to open the project file."
             state.transient = TransientMessage(text: msg)
             tickSource.arm(interval: TickInterval.transientExpiry)
-            return
+            return false
         }
 
         // Split on whitespace; validate the binary component is an absolute path.
@@ -279,12 +347,12 @@ extension AppDriver {
         guard let editorBinary = editorComponents.first else {
             state.transient = TransientMessage(text: "$EDITOR is empty after trimming.")
             tickSource.arm(interval: TickInterval.transientExpiry)
-            return
+            return false
         }
         guard editorBinary.hasPrefix("/") else {
             state.transient = TransientMessage(text: "$EDITOR must be an absolute path.")
             tickSource.arm(interval: TickInterval.transientExpiry)
-            return
+            return false
         }
         let editorURL = URL(fileURLWithPath: editorBinary)
         guard FileManager.default.fileExists(atPath: editorURL.path),
@@ -293,7 +361,7 @@ extension AppDriver {
             state.transient = TransientMessage(
                 text: "$EDITOR '\(editorURL.lastPathComponent)' is not executable.")
             tickSource.arm(interval: TickInterval.transientExpiry)
-            return
+            return false
         }
         // Leading args from the EDITOR value (e.g. ["-w"] for "code -w").
         let editorLeadingArgs = Array(editorComponents.dropFirst())
@@ -307,7 +375,7 @@ extension AppDriver {
                 try suspender.suspend()
             } catch {
                 pump.unparkAfterResume()
-                return
+                return false
             }
         }
 
@@ -315,11 +383,16 @@ extension AppDriver {
         let process = Process()
         process.executableURL = editorURL
         process.arguments = editorLeadingArgs + [url.path]
+        var editorRan = false
         do {
             try process.run()
             process.waitUntilExit()
+            editorRan = true
         } catch {
-            // Editor could not be launched — fall through to resume.
+            // Editor could not be launched — say so, then resume.
+            state.transient = TransientMessage(
+                text: "$EDITOR '\(editorURL.lastPathComponent)' could not be started.")
+            tickSource.arm(interval: TickInterval.transientExpiry)
         }
 
         // 5. Resume the terminal (TTY-gated).
@@ -329,6 +402,7 @@ extension AppDriver {
 
         // 6. Unpark the pump.
         pump.unparkAfterResume()
+        return editorRan
     }
 
     // MARK: Clipboard

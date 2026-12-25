@@ -58,7 +58,7 @@ private func vendoredModules() throws -> [String: String] {
     // not the test target's bundle. Bundle.module here would resolve the test
     // bundle, which does not contain the vendored luacheck sources.
     guard
-        let luacheckDir = moonSwiftCoreBundle.resourceURL?
+        let luacheckDir = moonSwiftCoreBundle?.resourceURL?
             .appendingPathComponent("luacheck")  // the copied "Vendor/luacheck" dir
             .appendingPathComponent("luacheck")  // the Lua module tree inside it
     else {

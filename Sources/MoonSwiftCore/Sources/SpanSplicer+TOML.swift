@@ -102,7 +102,9 @@ extension SpanSplicer {
         do {
             newTree = try decodeTOML(newText)
         } catch {
-            return .failure(.reparseFailed(error.localizedDescription))
+            return .failure(
+                .reparseFailed(
+                    "the edited file would not be valid TOML: \(error.localizedDescription)"))
         }
 
         // --- Validation (2): bytes outside the replaced token are unchanged. ---

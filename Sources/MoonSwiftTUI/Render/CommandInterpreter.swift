@@ -49,7 +49,8 @@ public protocol RenderBackend: AnyObject {
         rect: Rect,
         items: [Span],
         selectedIndex: Int?,
-        title: [Span]
+        title: [Span],
+        highlightStyle: CellStyle
     ) throws
 
     /// Render a paragraph (code pane content, help text, error text).
@@ -61,7 +62,7 @@ public protocol RenderBackend: AnyObject {
     /// Render a block border frame (border only, no inner content).
     func block(rect: Rect, config: BlockConfig, borderStyle: CellStyle) throws
 
-    /// Clear a rectangular region to the terminal default background.
+    /// Clear a rectangular region to the frame's default background.
     func clear(rect: Rect) throws
 
     // MARK: Cell command (batching contract)
@@ -133,6 +134,10 @@ public final class CommandInterpreter {
     /// (no `belowMinimumSize` command) triggers a `resumeAltScreen()` call
     /// before dispatching widget commands.
     private var isBelowMinimum: Bool = false
+
+    /// Default style of the current frame, from its `beginFrame` command.
+    /// Supplies the colours that later commands leave unset.
+    private var frameStyle: CellStyle = .default
 
     // MARK: Init
 
@@ -220,39 +225,65 @@ public final class CommandInterpreter {
         }
     }
 
+    // MARK: - Colour resolution
+
+    private func resolve(_ spans: [Span]) -> [Span] {
+        spans.map { Span($0.text, style: $0.style.fillingUnsetColors(from: frameStyle)) }
+    }
+
+    private func resolve(_ config: BlockConfig) -> BlockConfig {
+        BlockConfig(
+            borders: config.borders,
+            borderType: config.borderType,
+            padLeft: config.padLeft,
+            padTop: config.padTop,
+            padRight: config.padRight,
+            padBottom: config.padBottom,
+            titleSpans: resolve(config.titleSpans)
+        )
+    }
+
     // MARK: - Per-command dispatch
 
     private func dispatchNormal(_ command: RenderCommand) throws {
         switch command {
 
         case .beginFrame(let size, let defaultStyle):
+            frameStyle = defaultStyle
             try backend.beginFrame(size: size, defaultStyle: defaultStyle)
 
         case .titleBar(let rect, let left, let badges, let style):
-            try backend.titleBar(rect: rect, left: left, badges: badges, style: style)
+            try backend.titleBar(
+                rect: rect, left: left, badges: badges, style: style.fillingUnsetColors(from: frameStyle))
 
-        case .navigatorList(let rect, let items, let selectedIndex, let title):
+        case .navigatorList(let rect, let items, let selectedIndex, let title, let highlightStyle):
             try backend.navigatorList(
                 rect: rect,
-                items: items,
+                items: resolve(items),
                 selectedIndex: selectedIndex,
-                title: title
+                title: resolve(title),
+                highlightStyle: highlightStyle.fillingUnsetColors(from: frameStyle)
             )
 
         case .paragraph(let rect, let lines, let block):
-            try backend.paragraph(rect: rect, lines: lines, block: block)
+            try backend.paragraph(
+                rect: rect, lines: lines.map(resolve), block: block.map(resolve))
 
         case .tabBar(let rect, let tabs, let selectedIndex):
             try backend.tabBar(rect: rect, tabs: tabs, selectedIndex: selectedIndex)
 
         case .block(let rect, let config, let borderStyle):
-            try backend.block(rect: rect, config: config, borderStyle: borderStyle)
+            try backend.block(
+                rect: rect, config: resolve(config),
+                borderStyle: borderStyle.fillingUnsetColors(from: frameStyle))
 
         case .clear(let rect):
             try backend.clear(rect: rect)
 
         case .cellRun(let col, let row, let text, let style):
-            try backend.cellRun(col: col, row: row, text: text, style: style)
+            try backend.cellRun(
+                col: col, row: row, text: text,
+                style: style.fillingUnsetColors(from: frameStyle))
 
         case .belowMinimumSize:
             // belowMinimumSize is handled by applyBelowMinimum; it should not

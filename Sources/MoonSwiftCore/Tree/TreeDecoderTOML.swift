@@ -51,10 +51,8 @@ public func decodeTOML(_ text: String) throws -> TreeValue {
     let table: TOMLTable
     do {
         table = try TOMLTable(string: text)
-    } catch let error as TOMLParseError {
-        throw TreeDecoderError.tomlMalformed(error.description)
     } catch {
-        throw TreeDecoderError.tomlMalformed(error.localizedDescription)
+        throw TreeDecoderError.tomlMalformed(parseErrorMessage(error))
     }
     return tableToTreeValue(table)
 }

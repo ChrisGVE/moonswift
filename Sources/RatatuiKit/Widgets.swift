@@ -229,11 +229,11 @@ public final class ListWidget {
     public func draw(handle: UnsafeMutableRawPointer, rect: Rect) throws {
         // Thread class: render/terminal-class.
         //
-        // NOTE (CR-021): a hard assertRenderClass cannot be placed here without
+        // NOTE: a hard assertRenderClass cannot be placed here without
         // a Terminal/owning-thread parameter (public API change).  Structural
         // enforcement: draw() is called only from RatatuiKitBackend which runs
         // exclusively on the UI thread, guarded by the surrounding Terminal
-        // method asserts.  Follow-up: code_review.md CR-021.
+        // method asserts.  Follow-up: GitHub issue #4.
         try checkFFI(rffi_list_draw(handle, ptr, rect.rffi))
     }
 }

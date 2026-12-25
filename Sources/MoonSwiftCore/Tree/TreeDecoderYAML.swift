@@ -46,12 +46,16 @@ public func decodeYAML(_ text: String, document: Int = 0) throws -> TreeValue {
     do {
         // compose_all returns a lazy sequence; materialise only as many
         // documents as needed to reach the requested index.
-        for node in try compose_all(yaml: text) {
+        var documents = try compose_all(yaml: text)
+        while let node = documents.next() {
             nodes.append(node)
             if nodes.count > document { break }
         }
+        // The sequence does not throw: it ends at the first error and keeps it.
+        // A `for` loop would iterate a copy, and this one would stay without it.
+        if let error = documents.error { throw error }
     } catch {
-        throw TreeDecoderError.yamlMalformed(error.localizedDescription)
+        throw TreeDecoderError.yamlMalformed(parseErrorMessage(error))
     }
 
     guard nodes.count > document else {

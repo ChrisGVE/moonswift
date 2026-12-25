@@ -568,7 +568,7 @@ struct RendererTitleBarTests {
     @Test("[Lua X.X: unsupported] badge for unsupported version")
     func unsupportedVersionBadge() {
         var state = AppState()
-        state.project = .unsupportedVersion("5.3")
+        state.project = .unsupportedVersion(ProjectFile(luaVersion: "5.3"))
         let cmds = render(state, size: termSize(80, 24))
         for cmd in cmds {
             if case .titleBar(_, _, let badges, _) = cmd {

@@ -87,13 +87,16 @@ public enum WriteBackCoordinator {
     ///                  escape guard.
     ///   - lintService: Injected lint service; only `syntaxPrePass` is called.
     ///   - force:       When `true`, the conflict check (step 5) is skipped.
+    ///   - acceptSyntaxErrors: When `true`, the syntax pre-pass (step 2) is
+    ///                  skipped: the user force-accepted the text (ux-spec §7.3).
     /// - Returns: A `WriteBackResult` describing the outcome and the new bytes.
     public static func write(
         fragment: LuaSourceFragment,
         editedText: String,
         projectRoot: URL,
         lintService: any LintServiceProtocol,
-        force: Bool
+        force: Bool,
+        acceptSyntaxErrors: Bool = false
     ) async -> WriteBackResult {
 
         // Step 1: Cap editedText at structuredFileSizeLimit (50 MiB).
@@ -109,7 +112,7 @@ public enum WriteBackCoordinator {
             code: editedText,
             provenance: fragment.provenance
         )
-        if let diagnostic = lintService.syntaxPrePass(prePassFragment) {
+        if !acceptSyntaxErrors, let diagnostic = lintService.syntaxPrePass(prePassFragment) {
             return WriteBackResult(outcome: .syntaxPrePassBlocked(diagnostic), newData: nil)
         }
 
@@ -283,13 +286,14 @@ public enum WriteBackCoordinator {
         do {
             tree = try decodeTree(text, format: format, document: document)
         } catch {
-            return .failure(.reparseFailed("Decode failed: \(error.localizedDescription)"))
+            return .failure(
+                .reparseFailed("the file on disk cannot be parsed: \(error.localizedDescription)"))
         }
 
         // 3. Evaluate to get concrete resolved-step paths.
         let matches = expression.evaluate(on: tree)
         guard let firstMatch = matches.first else {
-            return .failure(.reparseFailed("JSONPath matched no node in current data"))
+            return .failure(.reparseFailed("the field is no longer in the file"))
         }
 
         // 4. Extract [ResolvedStep] from the NormalizedPath.
@@ -305,7 +309,7 @@ public enum WriteBackCoordinator {
                 document: document
             )
         } catch {
-            return .failure(.reparseFailed("Span location failed: \(error.localizedDescription)"))
+            return .failure(.reparseFailed(error.localizedDescription))
         }
 
         return .success(spanLocation.byteRange)
@@ -379,9 +383,9 @@ public enum WriteBackCoordinator {
     }
 
     /// Thrown by `readFile` when the file has grown past `structuredFileSizeLimit`.
-    private struct ReadFileSizeError: Error {
+    private struct ReadFileSizeError: LocalizedError {
         let message: String
-        var localizedDescription: String { message }
+        var errorDescription: String? { message }
     }
 
     /// Write `data` atomically to `url` on the background I/O queue.

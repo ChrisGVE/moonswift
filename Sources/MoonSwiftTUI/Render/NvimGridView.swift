@@ -95,6 +95,8 @@ private func renderGridCells(
         for colIdx in 0..<visibleCols {
             let cell = rowCells[colIdx]
             if cell.hlId == runHlId {
+                // "" is the second half of a wide character. The cell API
+                // advances one column per character, so it still needs a blank.
                 runText += cell.text.isEmpty ? " " : cell.text
             } else {
                 // Flush the current run.
@@ -128,7 +130,42 @@ private func renderGridCells(
         }
     }
 
+    if let cursor = cursorCommand(
+        grid: grid, rect: rect, rows: visibleRows, cols: visibleCols,
+        defaultStyle: defaultStyle, theme: theme)
+    {
+        commands.append(cursor)
+    }
     return commands
+}
+
+/// Modifier that marks the cursor cell (UNDERLINE). The cell API has no reverse
+/// attribute; underline also shows where the theme has no colours.
+let nvimCursorModifier: UInt16 = 0x0004
+
+/// Redraws the cell under the nvim cursor on the `focus_bg` background,
+/// underlined. Drawn last, over the row's own run. Nil when out of view.
+private func cursorCommand(
+    grid: NvimGridState,
+    rect: Rect,
+    rows: Int,
+    cols: Int,
+    defaultStyle: CellStyle,
+    theme: ThemeState
+) -> RenderCommand? {
+    guard (0..<rows).contains(grid.cursorRow), (0..<cols).contains(grid.cursorCol) else { return nil }
+    let cell = grid.cells[grid.cursorRow][grid.cursorCol]
+    let base = resolveStyle(hlId: cell.hlId, grid: grid, defaultStyle: defaultStyle)
+    return .cellRun(
+        col: UInt16(Int(rect.x) + grid.cursorCol),
+        row: UInt16(Int(rect.y) + grid.cursorRow),
+        text: cell.text.isEmpty ? " " : cell.text,
+        style: CellStyle(
+            fg: base.fg,
+            bg: tokenStyle(.focusBg, theme: theme).bg,
+            mods: base.mods | nvimCursorModifier
+        )
+    )
 }
 
 // MARK: - HL attribute → CellStyle mapping
@@ -148,17 +185,17 @@ private func resolveStyle(hlId: Int, grid: NvimGridState, defaultStyle: CellStyl
 ///
 /// Colour encoding follows the shim's contract:
 ///   - 24-bit RGB: packed as `0x00RRGGBB` (bits 0–23).
-///   - `nil` fg/bg: use the `CellStyle` sentinel `0xFFFF_FFFF` (terminal default).
+///   - `nil` fg/bg: the colour of `defaultStyle`.
 /// The `reverse` attribute swaps fg and bg after mapping.
 ///
 /// Modifier bit encoding matches the shim macro values (Renderer.swift §Style helpers):
 ///   BOLD = 0x0001, ITALIC = 0x0002, UNDERLINE = 0x0004.
 func hlAttrsToCellStyle(_ attrs: HLAttrs, defaultStyle: CellStyle) -> CellStyle {
-    var fg: UInt32 = attrs.fg ?? 0xFFFF_FFFF
-    var bg: UInt32 = attrs.bg ?? 0xFFFF_FFFF
+    var fg: UInt32 = attrs.fg ?? defaultStyle.fg
+    var bg: UInt32 = attrs.bg ?? defaultStyle.bg
 
     if attrs.reverse {
-        // Swap fg ↔ bg, treating 0xFFFF_FFFF (default) as transparent.
+        // Swap fg ↔ bg, default colours included.
         let tmpFg = fg
         fg = bg
         bg = tmpFg

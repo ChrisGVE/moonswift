@@ -13,17 +13,16 @@
 //     1. probe()            — locate nvim; post .nvimUnavailable and return on failure
 //     2. spawn(path:onExit:) — fork nvim --embed --clean; exit handler wired INSIDE
 //                             spawn() before process.run() — no race window
+//        onNotification("redraw", …) — BEFORE attachPipes, or the first screen is lost
 //     3. attachPipes        — hand stdin/stdout to the RPC actor; starts reader thread
 //     4. nvim_ui_attach(width, height, {ext_linegrid:true})
 //     5. nvim_command("set noswapfile nomodeline shadafile=NONE laststatus=0")
 //        hardening BEFORE any buffer ops
 //     6. onNotification("moonswift_write", …)
 //        BEFORE nvim_create_autocmd (handler registered before the autocmd fires)
-//     7. buffer seed:
-//        - whole .lua file → nvim_buf_set_name(0, absolutePath)
-//        - structured fragment → nvim_buf_set_lines(0, 0, -1, false, lines)
-//          then nvim_buf_set_option(0, "filetype", "lua")
-//          then nvim_buf_set_option(0, "modified", false)
+//     7. buffer seed: nvim_buf_set_lines with the fragment text, a buffer name
+//        (`:w` needs one; naming a buffer does not read the file), filetype lua,
+//        modified off, and no undo entry for the seed itself
 //     8. nvim_create_autocmd("BufWriteCmd", {pattern="*",
 //                            command="call rpcnotify(1,'moonswift_write')"})
 //     9. construct NvimSession(supervisor:, rpc:)
@@ -162,6 +161,11 @@ public enum EditorBridge {
         // For the test/override path the supervisor is a stub with no real process,
         // so no exit handler registration is needed there.
 
+        // Before any traffic: nvim sends its first screen as soon as the UI
+        // attaches, and an unhandled notification is dropped.
+        let redraw = NvimRedrawHandler { channel.post(.nvimRedrawBatch($0)) }
+        await rpc.onNotification("redraw") { redraw.handleRedraw(params: $0) }
+
         // Step 3: Hand stdin/stdout to the actor; starts the nvim-rpc-reader thread.
         await rpc.attachPipes(stdin: stdinPipe, stdout: stdoutPipe)
 
@@ -197,46 +201,14 @@ public enum EditorBridge {
             channel.post(.nvimWriteRequested)
         }
 
-        // Step 7: Seed the buffer based on fragment type.
-        if fragment.provenance.jsonpath == nil {
-            // Whole .lua file: set the buffer name to the absolute path. nvim
-            // reads the file itself; no nvim_buf_set_lines call is needed.
-            let absolutePath = fragment.provenance.file.path
-            do {
-                try await rpc.request(
-                    method: "nvim_buf_set_name",
-                    params: [.int(0), .string(absolutePath)],
-                    responseDecoder: { _ in () }
-                )
-            } catch {
-                Logger.shared.debug("nvim_buf_set_name failed: \(error)")
-            }
-        } else {
-            // Structured fragment: inject the Lua text line-by-line.
-            let lines = fragment.code
-                .components(separatedBy: "\n")
-                .map { MessagePackValue.string($0) }
-            do {
-                try await rpc.request(
-                    method: "nvim_buf_set_lines",
-                    params: [
-                        .int(0), .int(0), .int(-1), .bool(false),
-                        .array(lines),
-                    ],
-                    responseDecoder: { _ in () }
-                )
-            } catch {
-                Logger.shared.debug("nvim_buf_set_lines failed: \(error)")
-            }
-            // Mark filetype and clear the modified flag (fire-and-forget).
-            await rpc.notify(
-                method: "nvim_buf_set_option",
-                params: [.int(0), .string("filetype"), .string("lua")]
-            )
-            await rpc.notify(
-                method: "nvim_buf_set_option",
-                params: [.int(0), .string("modified"), .bool(false)]
-            )
+        // Step 7: Seed the buffer with the text MoonSwift loaded. An unseeded
+        // buffer would be saved as an empty file, so a failure ends the session.
+        do {
+            try await seedBuffer(fragment, rpc: rpc)
+        } catch {
+            channel.post(.nvimUnavailable("nvim buffer setup failed: \(error.localizedDescription)"))
+            supervisor.teardown()
+            return
         }
 
         // Step 8: Install the BufWriteCmd autocmd that intercepts `:w` and fires
@@ -263,5 +235,29 @@ public enum EditorBridge {
         // Steps 9–10: Construct NvimSession and post nvimReady.
         let session = NvimSession(supervisor: supervisor, rpc: rpc)
         channel.post(.nvimReady(session))
+    }
+
+    /// Fill, name and mark the buffer for `fragment` (step 7).
+    private static func seedBuffer(_ fragment: LuaSourceFragment, rpc: NvimRPCClient) async throws {
+        func call(_ method: String, _ params: [MessagePackValue]) async throws {
+            try await rpc.request(method: method, params: params, responseDecoder: { _ in () })
+        }
+        // `undolevels=-1` keeps the seed out of the undo history, so `u` cannot
+        // empty the buffer. -123456 is nvim's "use the global value".
+        try await call("nvim_command", [.string("setlocal undolevels=-1")])
+        let lines = NvimBufferText.lines(for: fragment).map { MessagePackValue.string($0) }
+        try await call("nvim_buf_set_lines", [.int(0), .int(0), .int(-1), .bool(false), .array(lines)])
+        try await call("nvim_command", [.string("setlocal undolevels=-123456")])
+
+        // Two settings let `:w` reach BufWriteCmd. `acwrite` says an autocommand
+        // does the writing; otherwise nvim refuses to write a buffer that was only
+        // named after an existing file (E13). And without a name it fails with E32.
+        try await call("nvim_buf_set_option", [.int(0), .string("buftype"), .string("acwrite")])
+        var name = fragment.provenance.file.path
+        if let jsonpath = fragment.provenance.jsonpath { name += ":" + jsonpath }
+        try await call("nvim_buf_set_name", [.int(0), .string(name)])
+
+        try await call("nvim_buf_set_option", [.int(0), .string("filetype"), .string("lua")])
+        try await call("nvim_buf_set_option", [.int(0), .string("modified"), .bool(false)])
     }
 }

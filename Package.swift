@@ -117,8 +117,8 @@ let package = Package(
 
     products: [
         .executable(
-            name: "moonswift",
-            targets: ["moonswift"]
+            name: "mswift",
+            targets: ["mswift"]
         )
     ],
 
@@ -158,6 +158,18 @@ let package = Package(
             from: "0.10.0"
         ),
 
+        // LanguageClient: stdio LSP client for the OPTIONAL lua-language-server
+        // integration (F7b, PRD §F7b — IMPL-01/SEC-04). BSD-3-Clause. Same
+        // ChimeHQ org as SwiftTreeSitter; transitively vendors
+        // LanguageServerProtocol + JSONRPC. Linked into MoonSwiftTUI only
+        // (ARCH-01 — the client is TUI-side). `.upToNextMinor` matches the
+        // project's pinning discipline. Supply-chain set + OSV audit recorded in
+        // docs/internals/luals.md.
+        .package(
+            url: "https://github.com/ChimeHQ/LanguageClient.git",
+            .upToNextMinor(from: "0.8.2")
+        ),
+
         // tree-sitter-lua: Lua grammar for highlighting and span location.
         // Azganoth's fork carries a Package.swift; pinned to tagged release.
         .package(
@@ -179,11 +191,10 @@ let package = Package(
         // producing undefined-symbol link errors. Sources vendored from that commit;
         // see Sources/CTreeSitterTOML/NOTICE for provenance and upgrade path.
 
-        // tree-sitter-yaml: YAML grammar. Same pattern as TOML above.
-        .package(
-            url: "https://github.com/mattmassicotte/tree-sitter-yaml.git",
-            revision: "bd633dc67bd71934961610ca8bd832bf2153883e"  // feature/spm HEAD 2026-06-07
-        ),
+        // tree-sitter-yaml: YAML grammar, also a LOCAL target
+        // (Sources/CTreeSitterYAML). Reason: the package it came from
+        // (mattmassicotte/tree-sitter-yaml) was deleted; see
+        // Sources/CTreeSitterYAML/NOTICE for provenance and upgrade path.
 
         // Yams: YAML decode into TreeValue (ARCHITECTURE.md §6).
         // Lower bound matches LuaSwift's own constraint (from: "5.0.0") so
@@ -213,7 +224,7 @@ let package = Package(
         .target(
             name: "CTreeSitterTOML",
             path: "Sources/CTreeSitterTOML",
-            exclude: ["NOTICE"],
+            exclude: ["NOTICE", "LICENSE"],
             sources: [
                 "src/parser.c",
                 "src/scanner.c",
@@ -222,6 +233,23 @@ let package = Package(
                 .copy("queries")
             ],
             publicHeadersPath: "bindings/swift/TreeSitterTOML",
+            cSettings: [.headerSearchPath("src")]
+        ),
+
+        // MARK: - CTreeSitterYAML (local; vendored grammar sources)
+        //
+        // The upstream package repository was deleted. scanner.cc includes
+        // schema.generated.cc, which must therefore not be compiled by itself.
+
+        .target(
+            name: "CTreeSitterYAML",
+            path: "Sources/CTreeSitterYAML",
+            exclude: ["NOTICE", "LICENSE", "src/schema.generated.cc"],
+            sources: [
+                "src/parser.c",
+                "src/scanner.cc",
+            ],
+            publicHeadersPath: "bindings/swift/TreeSitterYAML",
             cSettings: [.headerSearchPath("src")]
         ),
 
@@ -261,7 +289,7 @@ let package = Package(
                 .product(name: "TreeSitterLua", package: "tree-sitter-lua"),
                 .product(name: "TreeSitterJSON", package: "tree-sitter-json"),
                 "CTreeSitterTOML",
-                .product(name: "TreeSitterYAML", package: "tree-sitter-yaml"),
+                "CTreeSitterYAML",
                 .product(name: "Yams", package: "Yams"),
                 .product(name: "TOMLKit", package: "TOMLKit"),
             ],
@@ -299,23 +327,25 @@ let package = Package(
                 .product(name: "TreeSitterLua", package: "tree-sitter-lua"),
                 .product(name: "TreeSitterJSON", package: "tree-sitter-json"),
                 "CTreeSitterTOML",
-                .product(name: "TreeSitterYAML", package: "tree-sitter-yaml"),
+                "CTreeSitterYAML",
+                // Optional lua-language-server stdio LSP client (F7b, ARCH-01).
+                .product(name: "LanguageClient", package: "LanguageClient"),
             ],
             path: "Sources/MoonSwiftTUI",
             swiftSettings: swiftTargetSettings
         ),
 
-        // MARK: - moonswift (executable)
+        // MARK: - mswift (executable)
         //
         // Entry point: arg parsing, signal handlers, terminal init,
         // AppDriver bootstrap, exit codes. Contains no domain or UI logic.
 
         .executableTarget(
-            name: "moonswift",
+            name: "mswift",
             dependencies: [
                 "MoonSwiftTUI"
             ],
-            path: "Sources/moonswift",
+            path: "Sources/mswift",
             swiftSettings: swiftTargetSettings
         ),
 

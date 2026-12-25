@@ -123,29 +123,20 @@ public struct NvimGridState: Sendable, Equatable {
     // MARK: Apply grid_line
 
     /// Apply a `gridLine` event: write `cells` starting at (`row`, `colStart`),
-    /// expanding run-length entries and carrying `hlId` forward when omitted.
+    /// expanding run-length entries. NvimRedrawHandler has already resolved an
+    /// omitted hl_id to that of the previous cell, so `hlId == 0` here is always
+    /// the default highlight.
     ///
     /// The row is pre-sized to `width` by the caller (NvimRedrawHandler) before
     /// this is called, so out-of-bounds writes are impossible.
     public mutating func applyGridLine(row: Int, colStart: Int, cells eventCells: [NvimCell]) {
         guard row >= 0, row < cells.count else { return }
         var col = colStart
-        var lastHlId = 0
         for cell in eventCells {
-            // nvim ext_linegrid protocol (https://neovim.io/doc/user/ui.html#ui-linegrid):
-            // within a grid_line event, `hlId == 0` means "same highlight as the
-            // previous cell in this run" (carry semantics), NOT "default highlight".
-            // A real hlId of 0 (default palette entry) is only sent explicitly on
-            // the first cell or when the highlight changes back to the default; nvim
-            // never sends 0 to mean "same as previous" for the default id itself.
-            // We therefore carry `lastHlId` forward whenever `cell.hlId == 0`.
-            let hlId = cell.hlId
-            if hlId != 0 { lastHlId = hlId }
-            let effectiveHlId = (hlId != 0) ? hlId : lastHlId
             let repeatN = max(1, cell.repeatCount)
             for _ in 0..<repeatN {
                 guard col < cells[row].count else { break }
-                cells[row][col] = NvimCellState(text: cell.text, hlId: effectiveHlId)
+                cells[row][col] = NvimCellState(text: cell.text, hlId: cell.hlId)
                 col += 1
             }
         }
@@ -274,17 +265,32 @@ public struct ConflictModalState: Sendable, Equatable {
     public let editedText: String
     /// Provenance for re-location (format, jsonpath, document).
     public let fragment: LuaSourceFragment
+    /// Whether resolving the conflict should return focus to the embedded-nvim
+    /// pane (`true`) or the read-only code pane (`false`).
+    ///
+    /// A conflict can be raised from two paths: the embedded-nvim `:w` flow,
+    /// where a live nvim session is still attached and `[o]`/`[c]` should land
+    /// back in the nvim pane; and the `$EDITOR`-suspend fallback flow, where the
+    /// editor process has already exited and there is **no** nvim session — in
+    /// which case returning to `.nvimPane` would strand the UI on a dead
+    /// "Connecting…" placeholder with input routed to a nil session. The flag is
+    /// captured from the pre-modal focus in `reduceConflictDetected`. The default
+    /// is `false` (the always-valid code pane) so an unknown origin can never
+    /// resolve into a dead nvim pane.
+    public let returnsToNvim: Bool
 
     public init(
         fileURL: URL,
         expectedHash: SHA256Digest,
         editedText: String,
-        fragment: LuaSourceFragment
+        fragment: LuaSourceFragment,
+        returnsToNvim: Bool = false
     ) {
         self.fileURL = fileURL
         self.expectedHash = expectedHash
         self.editedText = editedText
         self.fragment = fragment
+        self.returnsToNvim = returnsToNvim
     }
 }
 

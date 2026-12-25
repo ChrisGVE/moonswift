@@ -133,6 +133,16 @@ passing a filesystem path into the Lua engine, which is fragile (bundle paths
 change between debug/release/device builds). The preload approach passes the
 source *content* as strings — no filesystem access from within Lua.
 
+### Where the bundle is looked for
+
+`VendorBundle.swift` searches the folder the program was started from, then the
+folder of the real program file (symlinks resolved, for Homebrew and
+`make install`), then the folder that holds the test bundle. It does not use
+SwiftPM's `Bundle.module`, which stops the program when the bundle is missing
+and otherwise falls back to the build folder, so the fault is invisible on the
+machine that built it. A missing or empty bundle is a lint engine error
+(ux-spec §4.2); the rest of the program works.
+
 ### Why the engine must be unrestricted
 
 `load()` is removed by the sandbox (`LuaEngineConfiguration.sandboxed = true`).
@@ -164,6 +174,25 @@ name so `require("luacheck.builtin_standards")` resolves correctly.
 
 ---
 
+## Errors that one script causes
+
+A script must not be able to turn lint off for the others (issue #40). Two
+things see to that:
+
+- `LuacheckPatternCheck.swift` wraps the validators of the options `ignore`,
+  `enable` and `only`, so that luacheck also rejects malformed Lua patterns in a
+  `-- luacheck:` comment. luacheck then drops that comment, reports it as finding
+  021 and lints the rest. Without the check, such a pattern raises an error in
+  the middle of the filtering, or stays unnoticed. The vendored files are
+  unchanged; after an upgrade, check that `options.all_options` still exists and
+  is read on every pass (`malformedInlinePattern` in `LintServiceTests` fails if
+  not).
+- `LintService.runLuacheck` calls `check_strings` through `pcall`. An error it
+  raises becomes a finding on line 1. Only errors outside that call, such as a
+  missing module, are `LintServiceError.engineFailed`.
+
+---
+
 ## Spike test verdict
 
 **Runs in-engine: YES.**
@@ -186,7 +215,8 @@ Run time: ~70 ms total (engine creation + shim registration + 4 × check_strings
   integer string keys `"1"`, `"2"`, …; aggregate counts at `"warnings"`,
   `"errors"`, `"fatals"`).
 - Each issue table: `code` (string, e.g. `"113"`), `line` (number), `column`
-  (number), `end_column` (number), `msg` (string from `get_message`).
+  (number), `end_column` (number). The text is not in the report:
+  `LintService` adds it as `msg`, from `luacheck.get_message(issue)`.
 
 LuaSwift converts Lua integer keys to their decimal string representation when
 a table has mixed keys. Pure integer-keyed contiguous tables become `.array`.

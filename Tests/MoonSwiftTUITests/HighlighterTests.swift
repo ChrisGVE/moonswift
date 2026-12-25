@@ -126,6 +126,23 @@ struct HighlighterLuaTests {
         #expect(local?.length == 5, "Expected 'local' span length == 5")
     }
 
+    @Test("A CRLF file is highlighted at the right columns")
+    func crlfColumns() async {
+        let spans = await highlight(text: "local a = 1\r\nlocal b = 2\r\n")
+        let numbers = (spans ?? []).filter { $0.tokenKind == .number }
+        #expect(numbers.map(\.line) == [0, 1])
+        #expect(numbers.map(\.column) == [10, 10])
+        #expect(numbers.map(\.length) == [1, 1])
+    }
+
+    @Test("Spans are ordered by line")
+    func orderedByLine() async {
+        let text = "function f()\n  local s = [[a\nb]]\n  return s -- end\nend\n"
+        let lines = (await highlight(text: text) ?? []).map(\.line)
+        #expect(!lines.isEmpty)
+        #expect(lines == lines.sorted())
+    }
+
     @Test("string literal produces .string span")
     func stringLiteralSpan() async {
         let spans = await highlight(text: #"local s = "hello""#)

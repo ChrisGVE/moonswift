@@ -70,7 +70,7 @@ aborted with a diagnostic:
 | **JSON** | JSON string with full escape handling (`\n`, `\"`, `\\`, control chars as `\uXXXX`); always single-line |
 | **YAML** | Original block scalar style preserved; single-line replacements keep the original quoting style; multi-line replacements use `|-` (literal block, no trailing newline) |
 | **TOML** | Multi-line text uses `"""` basic strings (escaping `"""`); single-line uses basic strings with escapes; literal strings (`'`) are upgraded when escapes are needed |
-| **.lua files** | Full file overwrite — no span-splice required |
+| **.lua files** | Full file overwrite — no span-splice required (with `$EDITOR`, your editor writes the file) |
 
 ---
 
@@ -92,6 +92,10 @@ Choose an action:
 | `d` | Open a side-by-side diff showing the on-disk version alongside your edit. You can then decide. |
 | `c` | Cancel. Return to the nvim buffer unchanged; the on-disk file is untouched. |
 
+With `$EDITOR`, the prompt appears for structured-file fields only, and `c` drops
+the edit, because the editor is already closed. A whole
+`.lua` file is saved by your editor itself, so MoonSwift just reloads it.
+
 ---
 
 ## Syntax error loop (`$EDITOR` path)
@@ -100,13 +104,23 @@ When using `$EDITOR`, if your edit contains a Lua syntax error the editor
 re-opens with a comment block at the top describing the error:
 
 ```lua
--- SYNTAX ERROR: unexpected symbol near 'end' (line 3)
+-- SYNTAX ERROR: unexpected symbol near 'end' (line 5)
 -- Fix the error above, then save to continue. Delete this block to force-accept.
 ```
 
-Fix the error and save, or delete the two-line comment block entirely and save
-to force-accept the text as-is. The loop repeats until the syntax is clean or
-the comment block is absent.
+The line number is the one your editor shows, with the two lines of the comment
+counted. Fix the error and save, or delete the two-line comment block entirely
+and save to force-accept the text as-is. The loop repeats until the syntax is clean or
+the comment block is absent. MoonSwift removes the block itself when it saves, so
+you can leave it in place while you fix the error. Do not write notes into it: text
+behind a comment line counts as part of your code. For a whole `.lua` file the
+block stands in the file itself while the editor is open.
+
+If you close the editor twice in a row without saving (once, if you had not saved
+anything yet), the edit is cancelled and MoonSwift shows
+*Edit cancelled: the syntax error is still there.* A whole `.lua` file then keeps
+what you saved last; an edit of a field is dropped. An editor that returns at once
+(`code` without `-w`) ends the same way, so use its waiting option.
 
 ---
 

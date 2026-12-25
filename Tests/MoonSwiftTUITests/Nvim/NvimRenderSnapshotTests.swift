@@ -56,7 +56,9 @@ private final class NvimCellGridBackend: RenderBackend {
         try grid.writeCells(col: rect.x, row: rect.y, text: line, style: style)
     }
 
-    func navigatorList(rect: Rect, items: [Span], selectedIndex: Int?, title: [Span]) throws {
+    func navigatorList(
+        rect: Rect, items: [Span], selectedIndex: Int?, title: [Span], highlightStyle: CellStyle
+    ) throws {
         let innerWidth = Int(rect.width)
         for (idx, span) in items.enumerated() {
             guard idx < Int(rect.height) else { break }
@@ -558,6 +560,18 @@ struct HLAttrsCellStyleTests {
         // After reverse: fg becomes 0x0000FF, bg becomes 0xFF0000.
         #expect(style.fg == 0x0000FF)
         #expect(style.bg == 0xFF0000)
+    }
+
+    @Test("hlAttrsToCellStyle with reverse and no colours swaps the default colours")
+    func hlAttrsReverseDefaults() {
+        let attrs = HLAttrs(
+            fg: nil, bg: nil,
+            bold: false, italic: false, underline: false, reverse: true
+        )
+        let style = hlAttrsToCellStyle(
+            attrs, defaultStyle: CellStyle(fg: 0xF8F8F2, bg: 0x282A36))
+        #expect(style.fg == 0x282A36)
+        #expect(style.bg == 0xF8F8F2)
     }
 
     @Test("hlAttrsToCellStyle with nil fg/bg uses 0xFFFF_FFFF sentinel")

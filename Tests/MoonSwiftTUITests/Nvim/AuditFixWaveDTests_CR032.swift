@@ -181,7 +181,8 @@ struct ConflictDetectedDoubleModalTests {
         // and that focus can be matched without an exhaustive-switch compiler error.
         switch next.focus {
         case .conflictModal, .pane, .nvimSpawning, .nvimPane, .diffView,
-            .helpOverlay, .pickerModal, .initForm:
+            .helpOverlay, .pickerModal, .initForm, .mockForm, .invokeForm,
+            .completionPopup, .hoverOverlay:
             break  // all valid — exhaustive, no default: arm
         }
     }
@@ -276,7 +277,7 @@ struct RendererGridBehaviourTests {
     @Test("unknown hlId falls back to default style without crashing")
     func unknownHlIdFallsBackToDefault() {
         // Use hlAttrsToCellStyle directly with a cache miss.
-        var grid = NvimGridState(width: 5, height: 1)
+        let grid = NvimGridState(width: 5, height: 1)
         // hlCache is empty — hlId 99 is unknown.
         let unknownHlId: Int = 99
         let defaultStyle = CellStyle.default

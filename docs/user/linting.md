@@ -22,6 +22,15 @@ The lint engine is pre-warmed in the background after the first frame. If
 you press `l` before it is ready, a transient message appears:
 `lint engine starting…`. Try again when the transient clears.
 
+If a pass fails, the Diagnostics tab shows `✖ Lint engine error:` and the
+reason. Lint is then off until you restart `mswift`; everything else works.
+When the reason names `MoonSwift_MoonSwiftCore.bundle`, that folder is missing:
+it comes with the program and must stay in the same folder as the `mswift` file.
+
+An error that luacheck runs into in one script does not turn lint off. It shows as
+a finding on line 1, `luacheck cannot check this script:` and the reason; other
+scripts, and this one once it is corrected, are linted as usual.
+
 When a precondition is not met, `l` produces a 1.5-second transient message
 and no lint pass starts.
 
@@ -123,8 +132,8 @@ to be a practical issue; scripts targeting 5.4 parse correctly.
 ✔ No syntax errors.
 
 ── Lint ──
-W 12:5  unused variable 'result' [W211]
-E 17:1  accessing undefined variable 'luaswift.iox.read_file' [W113]
+W 12:7 unused variable 'result' [211]
+W 17:1 accessing undefined variable 'prnt' [113]
 ```
 
 Press `<Enter>` on a diagnostic line in the Diagnostics tab to scroll the

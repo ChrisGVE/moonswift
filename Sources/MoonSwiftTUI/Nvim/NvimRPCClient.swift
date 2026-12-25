@@ -53,7 +53,7 @@ import MoonSwiftCore
 /// All mutable state — msgid counter, pending continuations, notification
 /// handlers, and the `stdinOpen` flag — is actor-isolated; no explicit lock
 /// is needed. The reader thread is the only non-actor context and interacts
-/// with the actor solely via `Task { await self.deliver(msg) }`.
+/// with the actor solely by yielding to the `inbound` stream.
 public actor NvimRPCClient {
 
     // MARK: - Constants
@@ -78,6 +78,11 @@ public actor NvimRPCClient {
     /// False once a write failure or reader EOF is observed. Checked before every
     /// write to prevent an uncatchable NSFileHandleOperationException.
     private var stdinOpen: Bool = false
+
+    // MARK: - Ordered traffic (see NvimRPCClient+Ordering.swift)
+
+    nonisolated let inbound = AsyncStream<RawRPCMessage>.makeStream()
+    nonisolated let outbound = AsyncStream<NvimOutboundNotification>.makeStream()
 
     // MARK: - Reader thread coordination (nonisolated, safe by design)
     //
@@ -133,6 +138,7 @@ public actor NvimRPCClient {
         // EPIPE for every subsequent write(2) on this fd.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         stdinOpen = true
+        startConsumers()
         startReaderThread(stdoutPipe: stdout)
     }
 
@@ -253,7 +259,7 @@ public actor NvimRPCClient {
 
     /// Dispatch a decoded `RawRPCMessage` to the appropriate handler.
     ///
-    /// Called exclusively from the reader thread via `Task { await deliver }`.
+    /// Called by the `inbound` consumer task, in arrival order.
     /// Runs on the actor's executor — all state access is safe.
     ///
     /// - Parameter message: The decoded message to dispatch.
@@ -304,8 +310,8 @@ public actor NvimRPCClient {
 
     // MARK: - EOF / connection-closed notification from reader
 
-    /// Called by the reader thread (via a Task hop) when it observes EOF or a
-    /// framer cap violation. Sets stdinOpen=false so subsequent send attempts
+    /// Called by the `inbound` consumer once the reader has finished the stream
+    /// (EOF or framer cap violation) and all earlier messages are delivered. Sets stdinOpen=false so subsequent send attempts
     /// are dropped safely.
     ///
     /// Any request that was in-flight (continuation registered, waiting for a
@@ -386,5 +392,5 @@ public actor NvimRPCClient {
     }
 
 }
-// Reader-thread methods (startReaderThread, runReaderLoop, postEOFToActor) live
+// Reader-thread methods (startReaderThread, runReaderLoop) live
 // in NvimRPCClient+Reader.swift to keep both files within the 400-line budget.

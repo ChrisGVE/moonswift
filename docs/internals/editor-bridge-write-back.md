@@ -171,8 +171,8 @@ functions.
 |---------|-------|----------------------|
 | `.success` | Write completed | Reload source; status-bar "saved" |
 | `.validateReadableRejection` | File type, size, or path-escape violation | Status-bar: "Cannot read file: \<reason\>" |
-| `.spliceError(.reparseFailed)` | Syntax pre-pass or re-location failed | Status-bar: format-specific diagnostic |
-| `.spliceError(other)` | SpanSplicer validation failure | Status-bar: format-specific diagnostic |
+| `.spliceError(.reparseFailed)` | The file on disk does not parse, the field is gone or is a YAML alias, or the edited file would not parse | Status-bar: "Write failed: \<reason\>" |
+| `.spliceError(other)` | SpanSplicer validation failure | Status-bar: "Write failed: \<reason\>" |
 | `.ioFailure` | Read or write I/O error | Status-bar: "Write failed: \<reason\>" |
 | `.conflictDetected` | Content hash mismatch | Conflict modal: `[r]/[o]/[d]/[c]` |
 
@@ -209,4 +209,6 @@ functions.
 | `Sources/MoonSwiftCore/Sources/SpanLocator.swift` | tree-sitter-based byte-span location |
 | `Tests/MoonSwiftTUITests/Nvim/WriteBackCoordinatorTests.swift` | Unit tests: format paths, conflict, errors |
 | `Tests/MoonSwiftTUITests/Nvim/WriteBackIntegrationTests.swift` | E2e / acceptance tests (PRD §F8) |
-| `Tests/MoonSwiftTUITests/Nvim/WriteBackTestSupport.swift` | MockLintService, WriteBackFixtures |
+| `Tests/MoonSwiftTUITests/Nvim/WriteBackTestSupport.swift` | MockLintService (incl. content predicate), WriteBackFixtures |
+| `Tests/MoonSwiftTUITests/Nvim/NvimConflictFallbackOriginTests.swift` | Conflict-modal resolution origin (nvim `:w` vs `$EDITOR` fallback) |
+| `Tests/MoonSwiftTUITests/Nvim/EditorFallbackRoundTripTests.swift` | 4a reopen-loop round-trip via the `runEditor` seam |

@@ -48,7 +48,7 @@ public let structuredFileSizeLimit: Int = 50 * 1_024 * 1_024  // 50 MiB
 /// - `MoonSwiftCore` has zero terminal I/O; no print, no stderr, no exit calls.
 ///
 /// **Cancellation (CR-013):**
-/// `loadAll` stores every background task handle in `activeTasks`. Calling
+/// `loadAll` stores the task that owns the batch in `activeTasks`. Calling
 /// `cancelAll()` cancels all in-flight tasks from the previous `loadAll` before
 /// the next reload starts, preventing stale callbacks from arriving after a
 /// project reload. The AppDriver calls `cancelAll()` in the `reloadProject`
@@ -64,7 +64,8 @@ public final class SourceStore: Sendable {
     // MARK: Types
 
     /// Callback type that the AppDriver injects. Receives one `SourceLoadEvent`
-    /// per source entry (or per field match for structured files in task 16).
+    /// per source entry (or per field match for structured files in task 16),
+    /// preceded by `.resolved` when an entry holds other sources than expected.
     public typealias LoadCallback = @Sendable (SourceLoadEvent) -> Void
 
     // MARK: Properties
@@ -74,7 +75,8 @@ public final class SourceStore: Sendable {
     /// Lock protecting `activeTasks`. All mutations happen under this lock.
     private let tasksLock = NSLock()
 
-    /// Background task handles for the current `loadAll` invocation.
+    /// Reporting task for the current `loadAll` invocation; cancelling it
+    /// cancels the loads it waits for.
     ///
     /// Stored so `cancelAll()` can cancel in-flight loads when the project is
     /// reloaded. Guarded by `tasksLock`.
@@ -125,7 +127,15 @@ public final class SourceStore: Sendable {
     ///   invocation per match (wildcards may yield multiple fragments) or one
     ///   failure event.
     ///
-    /// All spawned task handles are stored in `activeTasks` so that
+    /// Files load concurrently, but results are reported in the order of
+    /// `entries` (and, within an entry, of its fields and their matches). The
+    /// navigator lists sources in the order they arrive, so reporting them as
+    /// they finish would reorder it from one launch to the next (issue #29).
+    ///
+    /// An entry whose sources differ from its `expectedSourceIDs` is announced
+    /// with one `.resolved` event before its results.
+    ///
+    /// The task that reports the batch is stored in `activeTasks` so that
     /// `cancelAll()` can cancel the batch on a subsequent reload. Call
     /// `cancelAll()` before `loadAll` to discard any in-flight tasks from
     /// the previous project load. (CR-013)
@@ -134,46 +144,70 @@ public final class SourceStore: Sendable {
     ///   - entries: The `[[source]]` entries from the decoded `ProjectFile`.
     ///   - projectRoot: Absolute URL of the project root directory.
     public func loadAll(entries: [SourceEntry], projectRoot: URL) {
-        var newTasks: [Task<Void, Never>] = []
-
-        for entry in entries {
-            if entry.fields.isEmpty {
-                // Whole .lua file.
-                let path = entry.path
-                let id = SourceID(path: path, jsonpath: nil, document: 0)
-                let task = Task {
-                    guard !Task.isCancelled else { return }
-                    let event = await Self.loadLuaFile(
-                        at: path,
-                        projectRoot: projectRoot,
-                        id: id
-                    )
-                    guard !Task.isCancelled else { return }
-                    self.callback(event)
+        let loads: [Task<[SourceLoadEvent], Never>] = entries.map { entry in
+            Task {
+                guard !Task.isCancelled else { return [] }
+                guard !entry.fields.isEmpty else {
+                    // Whole .lua file.
+                    let id = SourceID(path: entry.path, jsonpath: nil, document: 0)
+                    return [
+                        await Self.loadLuaFile(at: entry.path, projectRoot: projectRoot, id: id)
+                    ]
                 }
-                newTasks.append(task)
-            } else {
                 // Structured file with field designations.
-                let path = entry.path
-                let fields = entry.fields
-                let task = Task {
+                return await Self.loadStructuredFile(
+                    at: entry.path,
+                    projectRoot: projectRoot,
+                    fields: entry.fields
+                )
+            }
+        }
+
+        // The loads run concurrently; their results are reported one entry at a
+        // time. Cancelling this task also cancels every load it waits for.
+        let delivery = Task {
+            await withTaskCancellationHandler {
+                for (entry, load) in zip(entries, loads) {
+                    let events = await load.value
                     guard !Task.isCancelled else { return }
-                    let events = await Self.loadStructuredFile(
-                        at: path,
-                        projectRoot: projectRoot,
-                        fields: fields
-                    )
-                    guard !Task.isCancelled else { return }
+                    let expected = entry.expectedSourceIDs
+                    let actual = events.compactMap(\.resultID)
+                    if actual != expected {
+                        self.callback(.resolved(expected: expected, actual: actual))
+                    }
                     for event in events {
                         self.callback(event)
                     }
                 }
-                newTasks.append(task)
+            } onCancel: {
+                for load in loads { load.cancel() }
             }
         }
 
         tasksLock.lock()
-        activeTasks = newTasks
+        activeTasks = [delivery]
+        tasksLock.unlock()
+    }
+
+    // MARK: Load the file named on the command line
+
+    /// Loads the one file of quick-file mode and reports it as `id`.
+    ///
+    /// The user named this file, so a symlink to it is fine, unlike in a project.
+    /// It is resolved on every load: a reload reads the current target, and the
+    /// provenance names the real file, so a save does not replace the symlink.
+    ///
+    /// Like `loadAll`, this replaces the batch that `cancelAll()` cancels.
+    public func loadQuickFile(at url: URL, as id: SourceID) {
+        let delivery = Task {
+            let file = url.resolvingSymlinksInPath()
+            let event = await Self.loadLuaFile(
+                at: file.lastPathComponent, projectRoot: file.deletingLastPathComponent(), id: id)
+            guard !Task.isCancelled else { return }
+            self.callback(event)
+        }
+        tasksLock.lock()
+        activeTasks = [delivery]
         tasksLock.unlock()
     }
 
@@ -282,7 +316,8 @@ public final class SourceStore: Sendable {
             document: 0,  // not a multi-document format
             byteRange: 0..<data.count,  // span = entire file
             lineOffset: 0,  // fragment line 1 = file line 1
-            contentHash: contentHash
+            contentHash: contentHash,
+            listedName: id.displayName == fileURL.lastPathComponent ? nil : id.displayName
         )
 
         let fragment = LuaSourceFragment(code: code, provenance: provenance)
@@ -531,7 +566,8 @@ public final class SourceStore: Sendable {
                 // usable. An error diagnostic is posted to signal the problem.
                 let diag = Diagnostic(
                     severity: .error,
-                    message: "✖ \(filename): span location failed for \"\(normalizedJSONPath)\": \(error)",
+                    message: "✖ \(filename): span location failed for \"\(normalizedJSONPath)\": "
+                        + error.localizedDescription,
                     source: .sourceLoad
                 )
                 events.append(.failed(id: id, state: .failed(diag)))
