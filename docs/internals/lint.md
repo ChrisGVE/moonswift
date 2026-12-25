@@ -174,6 +174,25 @@ name so `require("luacheck.builtin_standards")` resolves correctly.
 
 ---
 
+## Errors that one script causes
+
+A script must not be able to turn lint off for the others (issue #40). Two
+things see to that:
+
+- `LuacheckPatternCheck.swift` wraps the validators of the options `ignore`,
+  `enable` and `only`, so that luacheck also rejects malformed Lua patterns in a
+  `-- luacheck:` comment. luacheck then drops that comment, reports it as finding
+  021 and lints the rest. Without the check, such a pattern raises an error in
+  the middle of the filtering, or stays unnoticed. The vendored files are
+  unchanged; after an upgrade, check that `options.all_options` still exists and
+  is read on every pass (`malformedInlinePattern` in `LintServiceTests` fails if
+  not).
+- `LintService.runLuacheck` calls `check_strings` through `pcall`. An error it
+  raises becomes a finding on line 1. Only errors outside that call, such as a
+  missing module, are `LintServiceError.engineFailed`.
+
+---
+
 ## Spike test verdict
 
 **Runs in-engine: YES.**

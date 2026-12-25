@@ -305,6 +305,7 @@ public final class LintService: LintServiceProtocol {
                     )
                     let modules = try vendoredLuacheckModules()
                     try installLuacheckPreloadShim(engine: engine, modules: modules)
+                    try installLuacheckPatternCheck(engine: engine)
                     self.lintEngine = engine
                 } catch {
                     // Engine setup failed — report the failure via onFailed so the
@@ -352,7 +353,7 @@ public final class LintService: LintServiceProtocol {
     /// all options live at the global scope here.
     ///
     /// Must be called exclusively on `lintQueue`.
-    private func runLuacheck(
+    func runLuacheck(
         engine: LuaEngine,
         fragment: LuaSourceFragment,
         knownGlobals: [String: Any]
@@ -370,13 +371,21 @@ public final class LintService: LintServiceProtocol {
         //
         // check_strings leaves the text of an issue out of the report; luacheck
         // builds it on request with get_message.
+        //
+        // An error raised by check_strings comes from this one script, so it is
+        // returned as text and becomes a finding: thrown as an engine failure,
+        // it would turn lint off for every script (issue #40). Errors outside
+        // the pcall, such as a missing module, are engine failures.
         // // swift-format-ignore
         let script = """
             local luacheck = require("luacheck")
             local opts = {
                 globals = \(globalsLiteral),
             }
-            local report = luacheck.check_strings({\(codeLiteral)}, opts)
+            local ok, report = pcall(luacheck.check_strings, {\(codeLiteral)}, opts)
+            if not ok then
+                return tostring(report)
+            end
             for _, issue in ipairs(report[1]) do
                 issue.msg = luacheck.get_message(issue)
             end
@@ -392,6 +401,18 @@ public final class LintService: LintServiceProtocol {
             throw LintServiceError.engineFailed(error.localizedDescription)
         }
 
+        if case .string(let reason) = report {
+            return [
+                Diagnostic(
+                    severity: .error,
+                    line: 1,
+                    column: nil,
+                    code: nil,
+                    message: "luacheck cannot check this script: \(reason)",
+                    source: .luacheck
+                )
+            ]
+        }
         return diagnostics(from: report, provenance: fragment.provenance)
     }
 

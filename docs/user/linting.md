@@ -27,6 +27,10 @@ reason. Lint is then off until you restart `mswift`; everything else works.
 When the reason names `MoonSwift_MoonSwiftCore.bundle`, that folder is missing:
 it comes with the program and must stay in the same folder as the `mswift` file.
 
+An error that luacheck runs into in one script does not turn lint off. It shows as
+a finding on line 1, `luacheck cannot check this script:` and the reason; other
+scripts, and this one once it is corrected, are linted as usual.
+
 When a precondition is not met, `l` produces a 1.5-second transient message
 and no lint pass starts.
 

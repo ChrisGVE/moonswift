@@ -399,6 +399,10 @@ Spinner animation: braille set `⠁⠂⠄⡀⢀⠠⠐⠈` (truecolor); ASCII `|/
   ✖ Lint engine error: <message>
   ```
 - Pre-pass result is retained as the best available answer; gutter marks are not updated. [PRD F4.2]
+- An error that luacheck raises for one script is not an engine error. It is a finding of that script, on line 1:
+  ```
+  E 1 luacheck cannot check this script: <reason>
+  ```
 
 ### 4.3 Degraded states
 

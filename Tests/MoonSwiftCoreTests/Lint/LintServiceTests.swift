@@ -16,6 +16,7 @@
 
 import CryptoKit
 import Foundation
+import LuaSwift
 import Testing
 
 @testable import MoonSwiftCore
@@ -203,6 +204,73 @@ struct LintServiceFullPassTests {
         let finding = try #require(diagnostics.first { $0.code == luacheckCode })
         #expect(finding.message == message)
         #expect(finding.severity == (luacheckCode.hasPrefix("0") ? .error : .warning))
+    }
+
+    // MARK: Errors that one script causes (issue #40)
+
+    @Test(
+        "A malformed pattern in a luacheck comment is reported, and the rest is linted (issue #40)",
+        arguments: [
+            ("ignore 9999 (", "unfinished capture"),
+            ("ignore %", "ends with '%'"),
+            ("ignore foo[", "missing ']'"),
+            ("ignore 113 )", "invalid pattern capture"),
+            ("enable 1/%f", "missing '[' after '%f'"),
+            ("only a%b", "missing arguments to '%b'"),
+            ("only a%1", "invalid capture index %1"),
+        ])
+    func malformedInlinePattern(comment: String, reason: String) async throws {
+        let svc = try await prewarmedService()
+        let diagnostics = try await svc.lint(
+            makeFragment(code: "local x = 1\n-- luacheck: \(comment)\nprint(y)"),
+            knownGlobals: makeBaseGlobals())
+        #expect(diagnostics.map(\.code) == ["211", "021", "113"], "\(diagnostics)")
+        let finding = try #require(diagnostics.first { $0.code == "021" })
+        #expect(finding.line == 2)
+        #expect(finding.message.contains(reason), "\(finding.message)")
+    }
+
+    @Test(
+        "A valid pattern in a luacheck comment still works",
+        arguments: [
+            "ignore", "ignore 113", "ignore y", "ignore 11[23]/^y$", "ignore []y]", "ignore [%]y]",
+            "ignore (y)", "ignore ()y", "ignore %f[%a]y", "ignore 1/%a",
+        ])
+    func validInlinePattern(comment: String) async throws {
+        let svc = try await prewarmedService()
+        let diagnostics = try await svc.lint(
+            makeFragment(code: "-- luacheck: \(comment)\nprint(y)"), knownGlobals: makeBaseGlobals())
+        #expect(diagnostics.isEmpty, "\(diagnostics)")
+    }
+
+    @Test("Another error that a script causes in luacheck counts for that script only (issue #40)")
+    func scriptErrorIsAFinding() async throws {
+        let svc = try await prewarmedService()
+        // Well formed, but Lua gives up while it matches: "pattern too complex".
+        let pattern = String(repeating: "a?", count: 250)
+        let name = String(repeating: "a", count: 250)
+        let failing = try await svc.lint(
+            makeFragment(code: "-- luacheck: ignore \(pattern)\nprint(\(name))"),
+            knownGlobals: makeBaseGlobals())
+        #expect(failing.count == 1)
+        let finding = try #require(failing.first)
+        #expect(finding.severity == .error)
+        #expect(finding.line == 1)
+        #expect(finding.message.hasPrefix("luacheck cannot check this script: "), "\(finding.message)")
+        #expect(finding.message.contains("pattern too complex"), "\(finding.message)")
+
+        let corrected = try await svc.lint(
+            makeFragment(code: "print(y)"), knownGlobals: makeBaseGlobals())
+        #expect(corrected.map(\.code) == ["113"])
+    }
+
+    @Test("An engine without luacheck is an engine failure, not a finding (issue #40)")
+    func brokenEngineThrows() throws {
+        let engine = try LuaEngine(configuration: LuaEngineConfiguration(sandboxed: false))
+        #expect(throws: LintServiceError.self) {
+            try LintService().runLuacheck(
+                engine: engine, fragment: makeFragment(code: "print(y)"), knownGlobals: [:])
+        }
     }
 
     @Test("Luacheck reports line and column for undefined global")
