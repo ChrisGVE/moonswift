@@ -63,7 +63,7 @@ extension AppDriver {
         let editStep: (URL) -> Void = runEditor ?? { [self] url in spawnEditorAndWait(url: url) }
 
         // Resolve the project root early; no-op if unavailable.
-        guard let projectRoot = projectDirectoryURL() else {
+        guard let projectRoot = saveRoot(for: fragment) else {
             channel.post(.writeBackFailed(.ioFailure("Project root unavailable")))
             return
         }

@@ -22,7 +22,8 @@ file without a project context. No `moonswift.toml` is read, required or
 written. Run and lint work normally, and `<C-r>` reads the file again. Mocks,
 the structured-file picker, saved pane sizes and the findings of
 lua-language-server need a project. The file can be a symlink: the TUI lists it by
-the name you typed, and `<C-r>` and saving use the file that it points to.
+the name you typed, and `<C-r>` reads the file that it points to now. A save goes
+to the file that was loaded last, also when the symlink has changed since.
 
 Only one argument is accepted. Multiple arguments, unknown flags, or
 non-`.lua` file paths all result in exit code 64.

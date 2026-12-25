@@ -174,6 +174,10 @@ struct QuickFileTests {
         let targets = dir.appendingPathComponent("targets", isDirectory: true)
         try files.createDirectory(at: targets, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: dir) }
+        let elsewhere = dir.appendingPathComponent("elsewhere", isDirectory: true)
+        try files.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try "return 'other'".write(
+            to: elsewhere.appendingPathComponent("other.lua"), atomically: true, encoding: .utf8)
         for name in ["one", "two"] {
             try "return '\(name)'"
                 .write(to: targets.appendingPathComponent("\(name).lua"), atomically: true, encoding: .utf8)
@@ -211,7 +215,12 @@ struct QuickFileTests {
         let driver = AppDriver(
             channel: channel, pump: EventPump(source: ScriptedEventSource([]), channel: channel),
             tickSource: TickSource(channel: channel), seed: state, sourceStore: store)
-        let root = try #require(driver.projectDirectoryURL())
+        // The symlink moves to another directory while the text is edited: the save
+        // goes to the file that was loaded.
+        try files.removeItem(at: link)
+        try files.createSymbolicLink(
+            at: link, withDestinationURL: elsewhere.appendingPathComponent("other.lua"))
+        let root = try #require(driver.saveRoot(for: fragment))
         #expect(driver.sourceID(for: fragment, projectRoot: root) == id)
         let result = await WriteBackCoordinator.write(
             fragment: fragment, editedText: "return 'new'", projectRoot: root,
@@ -220,6 +229,9 @@ struct QuickFileTests {
         #expect(
             try String(contentsOf: targets.appendingPathComponent("two.lua"), encoding: .utf8)
                 == "return 'new'")
-        #expect(try files.destinationOfSymbolicLink(atPath: link.path).hasSuffix("two.lua"))
+        #expect(try files.destinationOfSymbolicLink(atPath: link.path).hasSuffix("other.lua"))
+        #expect(
+            try String(contentsOf: elsewhere.appendingPathComponent("other.lua"), encoding: .utf8)
+                == "return 'other'")
     }
 }

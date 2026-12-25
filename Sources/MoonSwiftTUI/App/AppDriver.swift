@@ -1009,11 +1009,21 @@ public final class AppDriver: @unchecked Sendable {
         SourceID(path: url.lastPathComponent)
     }
 
+    /// The directory a save of `fragment` must stay inside.
+    ///
+    /// In quick-file mode this is the directory of the file that was loaded. A
+    /// symlink may point elsewhere by now, and the edit belongs to the loaded file.
+    func saveRoot(for fragment: LuaSourceFragment) -> URL? {
+        if case .quickFile = state.launch {
+            return fragment.provenance.file.deletingLastPathComponent()
+        }
+        return projectDirectoryURL()
+    }
+
     /// Returns the project root directory URL derived from the current launch mode.
     ///
     /// - `.project(url)` → `url` (the directory itself).
-    /// - `.quickFile(url)` → the directory of the file, behind a symlink too: a
-    ///   save is only allowed inside this directory.
+    /// - `.quickFile(url)` → the directory of the file, behind a symlink too.
     /// - `.empty` → nil (no project context).
     ///
     /// Called on the UI thread when dispatching source / project effects.

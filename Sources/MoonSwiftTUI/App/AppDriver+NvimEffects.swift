@@ -123,7 +123,7 @@ extension AppDriver {
         editedText: String,
         force: Bool
     ) {
-        guard let projectRoot = projectDirectoryURL() else { return }
+        guard let projectRoot = saveRoot(for: fragment) else { return }
         let lint: any LintServiceProtocol
         if let svc = lintService {
             lint = svc
